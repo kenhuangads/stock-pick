@@ -97,7 +97,26 @@ def make(S, N, fees, lots, tax, mkt5=None, ew=None):
                     else:
                         exit_px, reason = cur_stop, stop_reason
                 if exit_px is None and not pend and target is not None and not locked_mode and d >= min_hold and (o >= target or h >= target):
-                    if lock_trail and c >= target:
+                    tm = rule.get("touch_mode")   # 摸到地板當天的「可執行」版本（研究用；None＝模型版，以收盤價判斷）
+                    if lock_trail and tm == "close":
+                        # 收盤前才判斷：守住→鎖利；守不住→收盤價賣（收盤集合競價可執行）
+                        if c >= target:
+                            locked_mode, floor, peak = True, target, c
+                        else:
+                            exit_px, reason = c, "target"
+                    elif lock_trail and tm in ("stop_opt", "stop_pess"):
+                        # 摸到地板後掛觸價賣單在地板：跳空開在地板之上→盤中跌到地板就賣、沒跌到才鎖利（日K可確定）；
+                        # 從下方摸到→摸到之後有沒有再跌回地板，日K看不出：opt 假設沒有（收盤守住即鎖利）、pess 假設有（一律地板賣）
+                        if o >= target:
+                            if l <= target:
+                                exit_px, reason = target, "target"
+                            else:
+                                locked_mode, floor, peak = True, target, c
+                        elif tm == "stop_opt" and c >= target:
+                            locked_mode, floor, peak = True, target, c
+                        else:
+                            exit_px, reason = target, "target"
+                    elif lock_trail and c >= target:
                         locked_mode, floor, peak = True, target, c
                     else:
                         exit_px, reason = (o if o >= target else target), "target"
