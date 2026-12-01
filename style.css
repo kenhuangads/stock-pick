@@ -375,3 +375,8 @@ table.sortable thead th[data-dir] { color: var(--gold); }
 /* 事件交易表：首欄固定（橫向捲動時股票名稱留在左側） */
 .day-block .trades .sticky-col { position: sticky; left: 0; z-index: 1; background: var(--card); box-shadow: 1px 0 0 var(--line); }
 .day-block .trades thead .sticky-col { z-index: 2; }
+
+/* 波段持倉價位時效 */
+.pos-fresh { font-size: 12.5px; color: var(--muted); margin: -2px 0 8px; }
+.pos-fresh b { color: var(--text); }
+.notice.stale-warn { border-color: rgba(255,140,60,.6); background: rgba(255,140,60,.08); color: #ffcf9e; }

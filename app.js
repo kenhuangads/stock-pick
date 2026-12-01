@@ -1111,6 +1111,26 @@ function swingTradesTable(rows) {
       <th data-sort="num">出場／現價</th><th class="lf" data-sort="text">結果</th><th data-sort="num">持有日</th><th data-sort="num">報酬</th><th data-sort="num">1 張淨損益</th></tr></thead>
     <tbody>${tr}</tbody></table></div>`;
 }
+function swingFreshHtml(sw) {
+  // 持倉價位的時效：資料日（收盤）→ 適用的交易日；過了「適用日隔天 08:30」仍未前進＝更新延遲
+  const D = sw.generated_on;
+  if (!D) return "";
+  const DAY = 86400e3, wk = "日一二三四五六";
+  const tpNow = new Date(Date.now() + 8 * 3600e3);              // 以 UTC 欄位表示台北時間
+  const atMidnight = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));
+  const nextWeekday = (t) => { let x = t + DAY; while ([0, 6].includes(new Date(x).getUTCDay())) x += DAY; return x; };
+  const A = nextWeekday(atMidnight(D));                         // 適用日（下一個平日）
+  const staleAt = nextWeekday(A) + 8.5 * 3600e3;                // 適用日隔天 08:30 前應已更新到適用日收盤
+  const fmtD = (t) => { const d = new Date(t); return `${String(d.getUTCMonth() + 1).padStart(2, "0")}/${String(d.getUTCDate()).padStart(2, "0")}（${wk[d.getUTCDay()]}）`; };
+  const up = sw.updated_at ? new Date(sw.updated_at) : null;
+  const upTp = up ? new Date(up.getTime() + 8 * 3600e3) : null;
+  const late = up && up.getTime() + 8 * 3600e3 > A + 8.5 * 3600e3;
+  const upTxt = upTp ? `${String(upTp.getUTCMonth() + 1).padStart(2, "0")}/${String(upTp.getUTCDate()).padStart(2, "0")} ${String(upTp.getUTCHours()).padStart(2, "0")}:${String(upTp.getUTCMinutes()).padStart(2, "0")}` : "–";
+  const stale = tpNow.getTime() >= staleAt;
+  return `<div class="pos-fresh">價位依 <b>${D.slice(5).replace("-", "/")} 收盤</b>計算・適用 <b>${fmtD(A)}</b> 盤中・更新於 ${upTxt}${late ? ` <span class="down">（晚於開盤）</span>` : ""}</div>` +
+    (stale ? `<div class="notice small stale-warn">⚠️ <b>資料可能尚未更新</b>：現在已過 ${fmtD(nextWeekday(A))} 08:30，價位仍是 ${D.slice(5).replace("-", "/")} 收盤版（若 ${fmtD(A).slice(0, 5)} 是交易日，代表每日更新被延遲）。
+       未鎖利的單停損與地板不受影響（成交當天就固定）；只有「已鎖利」的單要自己用最新收盤更新移停水位＝max(地板, 鎖利後最高收盤 × 0.92)。</div>` : "");
+}
 function swingPositionsTable(P, EX) {
   // 持倉專用表：每檔的「停損／移停」與「鎖利地板」直接成欄，附距現價百分比與位置條（停損 → 地板）
   const setupTxt = (p) => (p.setups || [p.setup]).map((k) => (DB.swing.rules.setups[k] || {}).name || k).join("＋");
@@ -1176,7 +1196,7 @@ function swingPositionsTable(P, EX) {
       <th data-sort="num" title="左端＝停損、右端＝鎖利地板；│＝成交價、●＝現價（鎖利後改為 地板 → 收盤高點）">位置／狀態</th>
       <th data-sort="num">成交</th><th data-sort="num" data-first="asc">持有／剩餘</th><th data-sort="num">綜合分</th><th data-sort="date">訊號日</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
-    <div class="notice small pos-rule">${ruleTxt}<br><span class="muted">位置條：左端＝停損、右端＝鎖利地板，<span class="gold">│</span>＝成交價、●＝現價；鎖利後改為「地板 → 收盤高點」。表頭可點擊排序。</span></div>`;
+    <div class="notice small pos-rule">${ruleTxt}<br><b>每天會變的只有</b>：已鎖利單的移停水位（隨收盤高點上移）、鎖利狀態與剩餘天數；未鎖利單的停損（成交價 −${EX.stop_pct}%）與鎖利地板在成交當天就固定。<br><span class="muted">位置條：左端＝停損、右端＝鎖利地板，<span class="gold">│</span>＝成交價、●＝現價；鎖利後改為「地板 → 收盤高點」。表頭可點擊排序。</span></div>`;
 }
 function swingStatCards(st, extra = "") {
   if (!st || !st.n_closed) return `<div class="stat"><div class="lb">已平倉</div><div class="v">0 筆</div></div>${extra}`;
@@ -1246,8 +1266,7 @@ function renderSwing() {
   const P = sw.positions || [];
   $("#navTodayCnt").textContent = T.state === "open" ? String(takenN) : "";
   $("#navPosCnt").textContent = P.length ? String(P.length) : "";
-  const lastPx = P[0]?.last_date ? `<span class="muted small">　現價為 ${P[0].last_date} 收盤</span>` : "";
-  posBox.innerHTML = `<h3 class="swing-h3">📌 模擬持倉（${P.length}/${g.max_positions}）${lastPx}</h3>` +
+  posBox.innerHTML = `<h3 class="swing-h3">📌 模擬持倉（${P.length}/${g.max_positions}）</h3>${swingFreshHtml(sw)}` +
     (P.length ? swingPositionsTable(P, EX) : `<div class="notice small">目前無持倉。</div>`);
 
   // 總覽與事件
