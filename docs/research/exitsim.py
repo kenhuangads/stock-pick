@@ -64,6 +64,12 @@ def make(S, N, fees, lots, tax, mkt5=None, ew=None):
         min_hold = rule.get("min_hold_days", 0); max_hold = rule["max_hold_days"]
         max_hold_locked = rule.get("max_hold_locked", max_hold)
         peak = fill; prevc = r["c"][t]; pend = False; locked_mode = False; floor = None
+        # 未鎖利前的停損上移（研究用）：pre_trail_pct＝進場後最高收盤回落 k% 的移動停損；be_trigger_pct／be_level_pct＝
+        # 收盤曾達 +X% 後停損移到成交價 +Y%（保本）。只在收盤後更新、隔日生效；鎖利後改由 lock_trail 接手。
+        pre_trail = (rule.get("pre_trail_pct") or 0) / 100
+        be_trig = (rule.get("be_trigger_pct") or 0) / 100
+        be_lvl = (rule.get("be_level_pct") or 0) / 100
+        pre_peak = fill
         mfe = 0.0; mae = 0.0; first15 = None
         for j in range(fi, N):
             o, h, l, c = r["o"][j], r["h"][j], r["l"][j], r["c"][j]
@@ -78,7 +84,8 @@ def make(S, N, fees, lots, tax, mkt5=None, ew=None):
             else:
                 locked = prevc is not None and c <= swing.limit_down_price(prevc) + 1e-9 and l == c
                 cur_stop = max(floor, round_tick(peak * (1 - lock_trail), "down")) if locked_mode else stop
-                stop_reason = "trail" if (locked_mode or (trail and stop > hard + 1e-9)) else "stop"
+                stop_reason = ("trail" if (locked_mode or (trail and stop > hard + 1e-9))
+                               else "raised" if ((pre_trail or be_trig) and stop > hard + 1e-9) else "stop")
                 if d >= 1 and o <= cur_stop:
                     if locked and o == c:
                         pend = True
@@ -106,6 +113,12 @@ def make(S, N, fees, lots, tax, mkt5=None, ew=None):
                 peak = max(peak, c); stop = max(stop, round_tick(peak * (1 - trail), "down"))
             elif locked_mode and not pend:
                 peak = max(peak, c)
+            if not locked_mode and not pend and (pre_trail or be_trig):
+                pre_peak = max(pre_peak, c)
+                if pre_trail:
+                    stop = max(stop, round_tick(pre_peak * (1 - pre_trail), "down"))
+                if be_trig and pre_peak >= fill * (1 + be_trig) - 1e-9:
+                    stop = max(stop, round_tick(fill * (1 + be_lvl), "down"))
             prevc = c
         return {"status": "open", "fill": fill, "fill_idx": fi, "mfe": mfe * 100, "mae": mae * 100, "first15": first15,
                 "tgt_pct": tgt_pct, "locked": locked_mode}

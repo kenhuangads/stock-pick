@@ -557,6 +557,12 @@ python -m http.server 8000           # 本機預覽前端
 
 ## GitHub Actions
 
+> **2026-12-01 起改由外部準時觸發**：GitHub 的 schedule 事件 2026-11 起常延遲 6～15 小時（例：11/30 收盤資料 12/01 12:16 才更新），
+> 開盤前看不到最新價位。現在由 Claude 雲端排程在台北 **22:10（晚間更新）** 與 **06:20（清晨校正；晚間若沒跑會先補跑）** 推一個帶標記的空 commit 到
+> `claude/` 開頭的分支，`.github/workflows/trigger.yml` 收到後立即以 workflow_dispatch 觸發「每日更新」並刪除該分支
+> （commit 訊息 `[trigger:evening]`／`[trigger:dawn]`；`[trigger:test]` 只驗證；無標記的 push 一律忽略）。原本的 schedule 保留為備援。
+> 本機另有平日 07:01 的檢查任務（`scripts/morning_check.py`：資料未更新就手動觸發，並回報波段持倉當日價位）。
+
 | Workflow | 觸發 | 用途 |
 | --- | --- | --- |
 | `每日更新` | 平日晚間多發（21:10/21:40/22:20/23:10/00:10 台北）／手動 | 抓資料→復盤→審計→優化→選股→commit（冪等，先成功者更新後其餘快速跳過） |
