@@ -387,6 +387,39 @@ def _snapshot_complete_on_disk(iso):
     return "punish" in json.loads(p.read_text(encoding="utf-8"))
 
 
+CHIP_MIN = 1500   # 法人買賣超／融資融券至少要有這麼多檔才算齊（平常上市＋上櫃各約 2,200 檔）
+
+
+def _chip_counts(snap):
+    st = snap.get("stocks", {})
+    return sum(1 for v in st.values() if "inst" in v), sum(1 for v in st.values() if "mgn" in v)
+
+
+def _chips_incomplete_on_disk(iso):
+    p = twstock.snapshot_path(iso)
+    if not p.exists():
+        return False
+    inst_n, mgn_n = _chip_counts(json.loads(p.read_text(encoding="utf-8")))
+    return inst_n < CHIP_MIN or mgn_n < CHIP_MIN
+
+
+def upgrade_chips(snap):
+    """快照缺籌碼時重抓補上（就地）。融資融券約晚上九點才公布，GitHub 排程延遲時可能在下午就把當天快照存檔，
+    之後「快照已完整」會一路跳過、籌碼永遠缺。有補到才回傳 True（呼叫端存檔並重產輸出）。"""
+    before = _chip_counts(snap)
+    if min(before) >= CHIP_MIN:
+        return False
+    iso = snap["date"]
+    twstock.attach_chip(snap["stocks"], twstock.fetch_twse_institutional(iso), twstock.fetch_twse_margin(iso))
+    twstock.attach_chip(snap["stocks"], twstock.fetch_tpex_institutional(iso), twstock.fetch_tpex_margin(iso))
+    after = _chip_counts(snap)
+    if after[0] > before[0] or after[1] > before[1]:
+        print(f"[fetch] {iso} 籌碼補齊：法人 {before[0]}→{after[0]} 檔、融資融券 {before[1]}→{after[1]} 檔")
+        return True
+    print(f"[fetch] {iso} 籌碼仍不完整（法人 {after[0]}、融資融券 {after[1]} 檔），之後的更新會再補")
+    return False
+
+
 def main():
     args = set(sys.argv[1:])
     cfg = load_config()
@@ -399,6 +432,9 @@ def main():
         if snap and not _snapshot_complete_on_disk(snap["date"]):
             print(f"[dawn] 晚間更新尚未執行（{snap['date']} 快照不在），先補跑晚間流程")
             run_daily(cfg, args - {"--dawn"}, prefetched=snap)
+        elif snap and _chips_incomplete_on_disk(snap["date"]):
+            print(f"[dawn] {snap['date']} 快照缺籌碼，先補齊並重產輸出")
+            run_daily(cfg, args - {"--dawn"})
         dawn_correction(cfg)
         return
     run_daily(cfg, args)
@@ -418,6 +454,9 @@ def run_daily(cfg, args, prefetched=None):
                     twstock.save_snapshot(snap)
                     new_data = True
                     print(f"[fetch] 已升級 {snap['date']} 快照（補上排除名單）")
+                elif upgrade_chips(existing):
+                    twstock.save_snapshot(existing)
+                    new_data = True
                 else:
                     print(f"[fetch] {snap['date']} 快照已存在（今日已更新或休市）")
             else:
