@@ -380,18 +380,35 @@ def dawn_correction(cfg):
           f"{'⚡ 隔夜訊號翻轉：寬度判 ' + ('short' if new_book == 'long' else 'long') + ' → 改為 ' + str(new_book) + '，已重出建議單' if flip else f'方向維持 {new_book}，僅更新隔夜資訊'}{late}")
 
 
+def _snapshot_complete_on_disk(iso):
+    p = twstock.snapshot_path(iso)
+    if not p.exists():
+        return False
+    return "punish" in json.loads(p.read_text(encoding="utf-8"))
+
+
 def main():
     args = set(sys.argv[1:])
     cfg = load_config()
     LATEST.mkdir(parents=True, exist_ok=True)
-    new_data = False
 
     if "--dawn" in args:
+        # 晚間更新若因 GitHub 排程延遲（2026-11 起常延遲 6～15 小時）而還沒跑，最新交易日快照不在 → 先補跑晚間流程，
+        # 再做清晨校正。清晨由外部排程準時觸發（.github/workflows/trigger.yml），開盤前一定拿得到前一交易日的資料。
+        snap = twstock.build_latest_snapshot()
+        if snap and not _snapshot_complete_on_disk(snap["date"]):
+            print(f"[dawn] 晚間更新尚未執行（{snap['date']} 快照不在），先補跑晚間流程")
+            run_daily(cfg, args - {"--dawn"}, prefetched=snap)
         dawn_correction(cfg)
         return
+    run_daily(cfg, args)
 
+
+def run_daily(cfg, args, prefetched=None):
+    """晚間流程：抓最新交易日行情 → 復盤 → 迭代優化 → 選股 → 波段 → 輸出。prefetched：清晨補跑時已抓好的快照。"""
+    new_data = False
     if "--rebuild" not in args and "--offline" not in args:
-        snap = twstock.build_latest_snapshot()
+        snap = prefetched if prefetched is not None else twstock.build_latest_snapshot()
         if snap:
             p = twstock.snapshot_path(snap["date"])
             if p.exists():

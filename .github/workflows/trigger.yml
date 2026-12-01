@@ -1,0 +1,41 @@
+name: 外部觸發每日更新
+
+# GitHub 的 schedule 事件 2026-11 起常延遲 6～15 小時（晚間 21:10 的排程拖到隔天中午才跑），開盤前看不到最新價位。
+# push 與 workflow_dispatch 事件不受影響，所以改由外部排程（Claude 雲端排程：台北 22:10 晚間、06:20 清晨）
+# 推一個帶標記的空 commit 到 claude/ 開頭的分支 → 本工作流立即以 workflow_dispatch 觸發「每日更新」，再刪掉該分支。
+# 標記：commit 訊息含 [trigger:evening] 或 [trigger:dawn]；[trigger:test] 只驗證管線、不觸發更新；沒有標記的 push 一律忽略。
+on:
+  push:
+    branches: ['claude/**']
+
+permissions:
+  actions: write
+  contents: write
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 解析觸發標記
+        id: m
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          mode=""
+          case "$MSG" in
+            *"[trigger:dawn]"*) mode=dawn ;;
+            *"[trigger:evening]"*) mode=evening ;;
+            *"[trigger:test]"*) mode=test ;;
+          esac
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "branch=${GITHUB_REF_NAME} mode=${mode:-（無標記，忽略）}"
+      - name: 觸發每日更新（main）
+        if: steps.m.outputs.mode == 'evening' || steps.m.outputs.mode == 'dawn'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run daily.yml -R "$GITHUB_REPOSITORY" --ref main -f mode="${{ steps.m.outputs.mode }}"
+      - name: 刪除觸發分支
+        if: always() && steps.m.outputs.mode != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$GITHUB_REF_NAME" || true

@@ -21,6 +21,11 @@ on:
         description: '即使沒有新資料也強制重建輸出'
         type: boolean
         default: false
+      mode:
+        description: 'evening＝晚間更新；dawn＝清晨校正（晚間更新若還沒跑會先補跑）'
+        type: choice
+        options: [evening, dawn]
+        default: evening
 
 permissions:
   contents: write
@@ -29,7 +34,7 @@ concurrency:
   # 晚間初版與清晨校正分屬不同群組：GitHub 每個群組只容一個排隊者，
   # 共用群組時延遲數小時的晚間發次會把清晨校正擠掉（該次校正就永遠不會發生）。
   # 20 UTC 起＝清晨校正時段，與晚間互不取消。
-  group: daily-update-${{ contains(github.event.schedule, '21 * * 0-4') && 'dawn' || 'evening' }}
+  group: daily-update-${{ (contains(github.event.schedule, '21 * * 0-4') || inputs.mode == 'dawn') && 'dawn' || 'evening' }}
   cancel-in-progress: false
 
 # Pages 採 branch 部署（main 根目錄）：資料 commit push 後 GitHub 自動建置，
@@ -48,7 +53,7 @@ jobs:
         # 舊版用 `date -u +%H >= 20` 判斷，延遲跨過 00 UTC 就會誤判成晚間流程、
         # 清晨校正靜默不執行（2026-08-07 實例：21:10 UTC 的發次拖到 01:01 UTC 才跑）。
         env:
-          IS_DAWN: ${{ contains(github.event.schedule, '21 * * 0-4') }}
+          IS_DAWN: ${{ contains(github.event.schedule, '21 * * 0-4') || inputs.mode == 'dawn' }}
         run: |
           if [ "$IS_DAWN" = "true" ]; then
             python scripts/daily_update.py --dawn
