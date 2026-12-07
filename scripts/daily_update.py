@@ -344,6 +344,10 @@ def prune_history(keep):
         print(f"[prune] 移除過舊快照 {p.name}")
 
 
+def _same_json(a, b):
+    return json.dumps(a, ensure_ascii=False, sort_keys=True) == json.dumps(b, ensure_ascii=False, sort_keys=True)
+
+
 def dawn_correction(cfg):
     """清晨校正（台北 ~05:10，美股剛收盤）：抓隔夜訊號 → 重判環境 → 重出當日建議單。
 
@@ -367,6 +371,15 @@ def dawn_correction(cfg):
         snaps, cfg, reviews, strat_doc, price_doc, overnight_row=on_row)
     new_book = picks_doc["regime"]["book"]
     now = datetime.now(TAIPEI)
+    prev = load_json(LATEST / "picks.json", None)
+    if (prev and str(prev.get("dawn_at", ""))[:10] == today.isoformat()
+            and prev.get("generated_on") == picks_doc.get("generated_on")
+            and _same_json(prev.get("picks"), picks_doc.get("picks"))
+            and _same_json(prev.get("regime"), picks_doc.get("regime"))):
+        # 今天已校正過、重跑結果完全相同（常見：雲端觸發 06:20 已準時校正，被 GitHub 延遲數小時的
+        # 05:10／05:40 排程開盤後又跑一次）→ 保留原版與原校正時刻，不把準時的校正誤標成「開盤後才校正」
+        print(f"[dawn] {now:%H:%M} 今日 {prev['dawn_at'][11:16]} 已校正、重跑結果相同 → 保留原版不覆寫")
+        return
     picks_doc["dawn_corrected"] = bool(picks_doc["regime"].get("overnight_flip"))
     # 校正時刻：排程可能被 GitHub 延遲數小時，開盤（09:00）後才到的校正要讓使用者看得見，
     # 才不會拿盤中才變動的方向去回推早上的決策。

@@ -281,6 +281,7 @@ function stockCard(p, rank) {
       <span class="mkt">${p.market === "tpex" ? "上櫃" : "上市"}</span>
       ${sideBadge}${boBadge}${pbBadge}${p.book === "opposite" ? `<span class="badge shadow" title="反方向候補：僅在開盤方向與主方向相反（全市場漲跌家數占比門檻）時使用；虛擬追蹤、不計損益、不餵學習">🔁 反向候補</span>` : p.shadow ? `<span class="badge shadow" title="書層級汰弱：做多主方向單最近 20 個復盤日已實現淨損益為負，依 6 條 walk-forward 路徑實證暫停執行；名單照列、照模擬（虛擬追蹤），滾動值轉正即自動恢復">📵 虛擬追蹤・不執行</span>` : ""}
       ${p.counter ? `<span class="badge ct" title="逆勢配額：與大盤環境主方向相反、以更嚴門檻（活躍命中 ≥3）選出的實驗性標的——環境判定可能錯、強勢股也可能逆勢走，信心自酌">逆勢</span>` : ""}
+      ${p._dupMain ? `<span class="badge dup" title="和上方主名單的逆勢單是同一檔、同一筆交易（逆勢配額本來就是從這個方向挑最強的最多 2 檔）——兩份名單擇一使用，不要重複下單">＝上方逆勢單</span>` : ""}
       ${p.fallback ? `<span class="badge fb" title="未達完整門檻（活躍策略命中不足），為湊滿觀察名單的遞補標的，信心較低">遞補</span>` : ""}
       <span class="score" title="綜合分數（策略權重加總）">${p.score}</span>
     </div>
@@ -333,6 +334,15 @@ function renderPicks() {
   }
   const nFb = mainPicks.filter((p) => p.fallback).length;
   const nCt = mainPicks.filter((p) => p.counter).length;
+  // 主方向 0 檔：說明原因（否則「空方環境→做空為主」卻只看到做多的逆勢單，容易誤會）
+  const nMainSide = mainPicks.filter((p) => !p.counter).length;
+  const bookTxt = book === "short" ? "做空" : "做多";
+  const sideW = Object.entries(d.weights_used || {}).filter(([k]) => (book === "short") === k.startsWith("s_"));
+  const sideOff = sideW.length > 0 && sideW.every(([, v]) => !v);
+  const whyEmpty = [sideOff ? `${book === "short" ? "空方" : "多方"} ${sideW.length} 個策略近期期望值全為負、已全數停用（汰弱留強，表現回升會自動重新啟用）` : "",
+    rg?.flip ? "今天是環境翻向日，主方向不遞補" : ""].filter(Boolean).join("；");
+  const emptyMainTxt = n && !nMainSide && rg?.enabled
+    ? `<br>⚪ <b>主方向（${bookTxt}）今日 0 檔</b>：${whyEmpty || "無符合門檻的標的"}——系統今天不建議${bookTxt}，名單只剩逆勢配額。` : "";
   const nShort = mainPicks.filter((p) => p.side === "short").length;
   const nLong = n - nShort;
   // 大盤環境徽章：市場寬度（上漲家數比）5 日均，≥0.5 多方主做多、<0.5 空方主做空
@@ -394,15 +404,20 @@ function renderPicks() {
         d.dawn_late ? `<br>⚠️ <b>此次校正在開盤後才完成</b>（排程被延遲）——若你已依晚間初版進場，請自行判斷是否調整，不要事後拿這份名單回推早盤決策。` : ""}` : "";
   $("#picksInfo").innerHTML = healthLine + realLine + gateLine + (n
     ? `${regimeChip}${flipChip}${onChip}📅 <b>${d.generated_on}</b> 收盤後產生 · 適用<b>下一交易日</b>盤中 · 共 <b>${n}</b> 檔${nFb
-        ? `（含遞補 ${nFb} 檔，訊號較弱）` : ""}${dawnNote}${mixTxt ? `<br>${mixTxt}` : ""}
+        ? `（含遞補 ${nFb} 檔，訊號較弱）` : ""}${dawnNote}${mixTxt ? `<br>${mixTxt}` : ""}${emptyMainTxt}
        <br>已排除處置股／注意股／非當沖標的／不可放空者（做空單）／1張風險超日限者／流動性與波動不足者。${priceLine}${riskSummary}`
-    : `${regimeChip}${flipChip}${onChip}本日${book === "short" ? "空方環境下亦" : ""}無符合門檻的標的（可能連續假期後資料待更新，或基礎濾網過嚴）。可到「自訂選股」自行研究。`);
+    : `${regimeChip}${flipChip}${onChip}本日${book === "short" ? "空方環境下亦" : ""}無符合門檻的標的（${whyEmpty || "可能連續假期後資料待更新，或基礎濾網過嚴"}）。可到「自訂選股」自行研究。`);
   // 反方向候補名單：僅在開盤方向與主方向相反時使用（全市場漲跌家數＝使用者 09:01 可觀察的代理）
   const dbI = rg?.dual_book;
   const thrPct = Math.round(((dbI?.open_breadth_thr ?? 0.7) * 100));
+  // 逆勢配額與反向名單取自同一方向、同一套分數 → 最強的幾檔必然兩邊都有（同一筆交易，不是加倍）
+  const mainKeys = new Set(mainPicks.map((p) => `${p.code}|${p.side}`));
+  const isDup = (p) => mainKeys.has(`${p.code}|${p.side}`);
+  const nDup = oppPicks.filter(isDup).length;
   const oppHtml = oppPicks.length ? `<div class="notice" style="grid-column:1/-1;margin-top:10px">🔁 <b>反方向候補名單（${oppPicks[0].side === "short" ? "🔻 做空" : "🔺 做多"} ${oppPicks.length} 檔）——只在開盤方向與主方向相反時使用</b><br>
       開盤後看全市場<b>漲跌家數</b>：${rg?.book === "short" ? `上漲家數占比 <b>≥ ${thrPct}%</b>（主方向判空卻普遍開高）` : `上漲家數占比 <b>≤ ${100 - thrPct}%</b>（主方向判多卻普遍開低）`} → 主方向判錯，改用此名單（同樣的掛單／作廢／出場規則）；否則不用。<br>
-      <span class="muted small">依據：4 條 walk-forward 路徑的影子雙書重放，開盤方向相反日反向名單優於主向名單 4/4（+3.6k～+30k）；但門檻敏感、四路徑共用同一段市場歷史——故先列為候補並<b>虛擬追蹤</b>（復盤不計損益、不餵學習），累積三個月前瞻證據後複審。</span></div>` + oppPicks.map((p, i) => stockCard(p, i + 1)).join("") : "";
+      ${nDup ? `🔗 其中 <b>${nDup}</b> 檔（標「＝上方逆勢單」）和上方主名單的逆勢單是<b>同一筆交易</b>：逆勢配額本來就是從同一方向挑最強、門檻更嚴（命中 ≥3 個策略）的最多 2 檔，所以會和這份名單的前段重疊——兩份名單擇一使用，不要重複下單。<br>` : ""}
+      <span class="muted small">依據：4 條 walk-forward 路徑的影子雙書重放，開盤方向相反日反向名單優於主向名單 4/4（+3.6k～+30k）；但門檻敏感、四路徑共用同一段市場歷史——故先列為候補並<b>虛擬追蹤</b>（復盤不計損益、不餵學習），累積三個月前瞻證據後複審。</span></div>` + oppPicks.map((p, i) => stockCard({ ...p, _dupMain: isDup(p) }, i + 1)).join("") : "";
   $("#picksList").innerHTML = (mainPicks.map((p, i) => stockCard(p, i + 1)).join("") ||
     `<div class="empty">今日無推薦標的</div>`) + oppHtml;
 
