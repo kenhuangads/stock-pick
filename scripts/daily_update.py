@@ -364,6 +364,12 @@ def dawn_correction(cfg):
         print("[dawn] 無隔夜資料（美股假日或抓取失敗），維持晚間版")
         return
     snaps = twstock.load_snapshots()
+    if snaps and snaps[-1].get("date", "") >= today.isoformat():
+        # 排程被延遲到收盤後才跑（例：12/08 05:10 的排程 15:05 才跑，先補跑晚間流程）：此時名單已是
+        # 「今天收盤 → 下一交易日」的，今天這筆隔夜訊號屬於已結束的交易日，拿來校正明天的名單是錯的
+        # （隔夜翻轉日會把明天的方向改錯，直到隔天清晨才被正確校正）→ 跳過，等下一交易日清晨再校正
+        print(f"[dawn] 已有今天（{today}）收盤資料，名單適用下一交易日 → 今天的隔夜訊號已過時，跳過校正")
+        return
     reviews = load_json(DATA / "reviews.json", [])
     strat_doc = load_json(LATEST / "strategies.json", None)
     price_doc = load_json(LATEST / "price_model.json", None)
