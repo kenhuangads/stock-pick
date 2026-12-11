@@ -167,6 +167,9 @@
       "target_max_pct": 30,
       "lock_trail_pct": 8,
       "max_hold_locked": 20,
+      "floor_decay_start": 5,
+      "floor_decay_pp": 2,
+      "floor_decay_adopted": "2026-12-11",
       "adopted": "2026-11-05"
     },
     "ranking": {

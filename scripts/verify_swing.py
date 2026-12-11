@@ -19,7 +19,7 @@ import swing
 
 ROOT = Path(__file__).resolve().parent.parent
 FIELDS = ("status", "fill", "fill_date", "stop", "target", "target_pct", "locked", "exit", "exit_date", "reason", "days",
-          "ret_pct", "net", "open_next", "limit_up", "mfe_pct", "mae_pct", "lock")
+          "ret_pct", "net", "open_next", "limit_up", "mfe_pct", "mae_pct", "lock", "floor_eff", "target_next")
 
 
 def audit():

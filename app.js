@@ -999,6 +999,11 @@ function swingSetupBadge(s) {
   const R = DB.swing.rules.setups || {};
   return (s.setups || [s.setup]).map((k) => `<span class="badge setup" title="${(R[k] || {}).desc || ""}">${(R[k] || {}).name || k}</span>`).join(" ");
 }
+function swingDecayText(ex) {
+  // 地板遞減（2026-12-11 採納）：未鎖利者第 start 日之後地板每天降 pp 點、最低 target_min_pct
+  return ex && ex.floor_decay_pp
+    ? `<b>未鎖利者第 ${ex.floor_decay_start + 1} 日起地板每天降 ${ex.floor_decay_pp} 點</b>（最低 +${ex.target_min_pct ?? 8}%，碰到當天地板的處理同上）；` : "";
+}
 function swingExitText(ex, pct) {
   // 出場規則句子（卡片／持倉／說明共用）。鎖利移停模式（2026-11-05 採納）：目標價是「地板」不是賣點
   const p = pct ?? ex.target_pct;
@@ -1006,7 +1011,7 @@ function swingExitText(ex, pct) {
     const floorDesc = ex.target_mode === "retrace"
       ? `（地板＝回到起跌高點的 ${Math.round((ex.retrace_r ?? 0.5) * 100)}%，夾在 ${ex.target_min_pct ?? 8}～${ex.target_max_pct ?? 30}%，每檔不同）`
       : "（地板）";
-    return `成交後停損 = 成交價 −${ex.stop_pct}%（跳空以開盤價出場、跌停鎖死順延次日開盤）；<b>第 ${ex.min_hold_days} 日起</b>觸及成交價 +${p}%${floorDesc}<b>不賣</b>，改追蹤收盤高點、回落 <b>${ex.lock_trail_pct}%</b> 出場（最差在地板賣；當天收盤守不住地板則直接在地板賣）；未觸及地板者第 ${ex.max_hold_days} 日收盤<b>市價出場</b>，鎖利後最多持有 ${ex.max_hold_locked ?? ex.max_hold_days} 日。`;
+    return `成交後停損 = 成交價 −${ex.stop_pct}%（跳空以開盤價出場、跌停鎖死順延次日開盤）；<b>第 ${ex.min_hold_days} 日起</b>觸及成交價 +${p}%${floorDesc}<b>不賣</b>，改追蹤收盤高點、回落 <b>${ex.lock_trail_pct}%</b> 出場（最差在地板賣；當天收盤守不住地板則直接在地板賣）；${swingDecayText(ex)}未觸及地板者第 ${ex.max_hold_days} 日收盤<b>市價出場</b>，鎖利後最多持有 ${ex.max_hold_locked ?? ex.max_hold_days} 日。`;
   }
   return `成交後停損 = 成交價 −${ex.stop_pct}%（跳空以開盤價出場、跌停鎖死順延次日開盤）；<b>第 ${ex.min_hold_days} 日起</b>觸及成交價 +${p}% 停利；第 ${ex.max_hold_days} 日收盤未出場則<b>市價出場</b>。`;
 }
@@ -1073,6 +1078,10 @@ function swingVsPlan(t) {
   if ((t.reason === "stop" || t.reason === "stop_lock") && sp) {
     const slip = (t.exit / sp - 1) * 100;
     return slip < -0.05 ? `低於停損價 ${Math.abs(slip).toFixed(1)}%${t.reason === "stop_lock" ? "（跌停鎖死順延）" : "（跳空開低）"}` : "停損價出場";
+  }
+  if (t.reason === "target" && t.floor_eff && t.fill) {
+    const over = (t.exit / t.floor_eff - 1) * 100;
+    return `地板已降至 +${((t.floor_eff / t.fill - 1) * 100).toFixed(1)}%${over > 0.05 ? `，開盤高於地板 +${over.toFixed(1)}%` : "，在地板賣出"}`;
   }
   if (t.reason === "target" && tg) {
     const over = (t.exit / tg - 1) * 100;
@@ -1153,21 +1162,24 @@ function swingPositionsTable(P, EX) {
   const clamp = (x) => Math.min(100, Math.max(0, x));
   const rows = P.map((p) => {
     const rl = p.rules || EX, lockMode = !!rl.lock_trail_pct, now = p.last;
-    const stopD = dist(p.stop, now), tgtD = dist(p.target, now);
+    const goalPx = p.target_next ?? p.target;   // 未鎖利：下一交易日適用的地板（地板遞減規則下每天更新）
+    const decayed = !p.locked && p.target_next != null && p.target != null && p.target_next < p.target - 1e-9;
+    const stopD = dist(p.stop, now), tgtD = dist(goalPx, now);
     const sc = swingScoreCell(p);
     // 防守價：未鎖利＝停損；已鎖利＝移停水位（max(地板, 收盤高點 × (1 − 移停%))）
     const guard = p.locked
       ? `<b class="gold" title="鎖利後的移停水位＝max(地板, 收盤高點 × (1 − ${rl.lock_trail_pct}%))">🔒 ${fmt2(p.stop)}</b><div class="plan muted">移停・距 ${pctTxt(stopD, 1)}</div>`
       : `<b class="down" title="停損＝成交價 −${rl.stop_pct}%；跌破即出場（跳空以開盤價）">${fmt2(p.stop)}</b><div class="plan muted">距 ${pctTxt(stopD, 1)}</div>`;
     // 目標：新規則＝鎖利地板（觸及且收盤守住即鎖利）；舊規則＝固定停利
-    const goalLb = lockMode ? `鎖利地板${p.target_pct ? ` +${Number(p.target_pct).toFixed(0)}%` : ""}`
+    const goalPct = decayed ? p.target_next_pct : p.target_pct;
+    const goalLb = lockMode ? `鎖利地板${goalPct ? ` +${Number(goalPct).toFixed(0)}%` : ""}${decayed ? `（原 +${Number(p.target_pct).toFixed(0)}%，每天降 ${rl.floor_decay_pp} 點）` : ""}`
       : `停利 +${rl.target_pct}%${rl.min_hold_days > 1 ? `（第 ${rl.min_hold_days} 日起）` : ""}`;
     const goal = p.locked
       ? `<b class="up" title="已鎖利：最差在地板價賣出">✅ ${fmt2(p.floor ?? p.target)}</b><div class="plan muted">已鎖利</div>`
-      : `<b class="up" title="${goalLb}（相對成交價）">${fmt2(p.target)}</b><div class="plan muted">差 ${pctTxt(tgtD, 1)}<span class="hide-sm">（${goalLb}）</span></div>`;
+      : `<b class="up" title="${goalLb}（相對成交價）">${decayed ? "⬇ " : ""}${fmt2(goalPx)}</b><div class="plan muted">差 ${pctTxt(tgtD, 1)}<span class="hide-sm">（${goalLb}）</span></div>`;
     // 位置條：未鎖利＝停損 → 地板（│成交價、●現價）；已鎖利＝地板 → 收盤高點
     const lo = p.locked ? (p.floor ?? p.target) : p.stop;
-    const hi = p.locked ? Math.max(p.peak ?? now, now) : p.target;
+    const hi = p.locked ? Math.max(p.peak ?? now, now) : goalPx;
     const posPct = hi > lo ? clamp((now - lo) / (hi - lo) * 100) : 50;
     const fillPct = !p.locked && hi > lo ? clamp((p.fill - lo) / (hi - lo) * 100) : null;
     const barTip = p.locked
@@ -1191,7 +1203,7 @@ function swingPositionsTable(P, EX) {
     </tr>`;
   }).join("");
   // 頂部重點：平均未實現、最接近停損、最接近地板、鎖利檔數
-  const withD = P.map((p) => ({ p, sd: dist(p.stop, p.last), td: p.locked ? null : dist(p.target, p.last) }));
+  const withD = P.map((p) => ({ p, sd: dist(p.stop, p.last), td: p.locked ? null : dist(p.target_next ?? p.target, p.last) }));
   const nearStop = withD.filter((x) => x.sd != null).sort((a, b) => b.sd - a.sd)[0];
   const nearGoal = withD.filter((x) => x.td != null).sort((a, b) => a.td - b.td)[0];
   const avg = P.reduce((a, p) => a + (p.ret_pct || 0), 0) / P.length;
@@ -1202,7 +1214,7 @@ function swingPositionsTable(P, EX) {
     <span>已鎖利 <b>${P.filter((p) => p.locked).length}</b>／${P.length}</span>
     ${P.some((p) => p.lock) ? `<span class="down">⚠️ 有部位跌停鎖死，次日開盤出場</span>` : ""}</div>`;
   const ruleTxt = EX.lock_trail_pct
-    ? `<b>停損</b>：跌破即出場（跳空以開盤價）。<b>鎖利地板</b>：第 ${EX.min_hold_days} 日起盤中觸及且收盤守住即鎖利，之後追蹤收盤高點、回落 ${EX.lock_trail_pct}% 出場（最差在地板賣）；觸及但收盤守不住則當天在地板賣。未鎖利最多持有 ${EX.max_hold_days} 日、鎖利後 ${EX.max_hold_locked ?? EX.max_hold_days} 日。`
+    ? `<b>停損</b>：跌破即出場（跳空以開盤價）。<b>鎖利地板</b>：第 ${EX.min_hold_days} 日起盤中觸及且收盤守住即鎖利，之後追蹤收盤高點、回落 ${EX.lock_trail_pct}% 出場（最差在地板賣）；觸及但收盤守不住則當天在地板賣。${EX.floor_decay_pp ? `未鎖利者第 ${EX.floor_decay_start + 1} 日起地板每天降 ${EX.floor_decay_pp} 點（最低 +${EX.target_min_pct ?? 8}%）。` : ""}未鎖利最多持有 ${EX.max_hold_days} 日、鎖利後 ${EX.max_hold_locked ?? EX.max_hold_days} 日。`
     : `<b>停損</b>：跌破即出場。<b>停利</b>：第 ${EX.min_hold_days} 日起觸及即賣；最多持有 ${EX.max_hold_days} 日。`;
   return sum + `<div class="tbl-wrap"><table class="trades sortable pos-table">
     <thead><tr><th class="lf sticky-col" data-sort="text">股票</th><th data-sort="num">報酬<span class="hide-sm">／現價</span></th>
@@ -1211,7 +1223,7 @@ function swingPositionsTable(P, EX) {
       <th data-sort="num" title="左端＝停損、右端＝鎖利地板；│＝成交價、●＝現價（鎖利後改為 地板 → 收盤高點）">位置／狀態</th>
       <th data-sort="num">成交</th><th data-sort="num" data-first="asc">持有／剩餘</th><th data-sort="num">綜合分</th><th data-sort="date">訊號日</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
-    <div class="notice small pos-rule">${ruleTxt}<br><b>每天會變的只有</b>：已鎖利單的移停水位（隨收盤高點上移）、鎖利狀態與剩餘天數；未鎖利單的停損（成交價 −${EX.stop_pct}%）與鎖利地板在成交當天就固定。<br><span class="muted">位置條：左端＝停損、右端＝鎖利地板，<span class="gold">│</span>＝成交價、●＝現價；鎖利後改為「地板 → 收盤高點」。表頭可點擊排序。</span></div>`;
+    <div class="notice small pos-rule">${ruleTxt}<br><b>每天會變的</b>：已鎖利單的移停水位（隨收盤高點上移）、鎖利狀態與剩餘天數${EX.floor_decay_pp ? `；未鎖利單的地板第 ${EX.floor_decay_start + 1} 日起每天降 ${EX.floor_decay_pp} 點（標 ⬇，2026-12-11 起的新訊號適用）` : ""}。未鎖利單的停損（成交價 −${EX.stop_pct}%）在成交當天就固定。<br><span class="muted">位置條：左端＝停損、右端＝鎖利地板，<span class="gold">│</span>＝成交價、●＝現價；鎖利後改為「地板 → 收盤高點」。表頭可點擊排序。</span></div>`;
 }
 function swingStatCards(st, extra = "") {
   if (!st || !st.n_closed) return `<div class="stat"><div class="lb">已平倉</div><div class="v">0 筆</div></div>${extra}`;
@@ -1317,7 +1329,7 @@ function renderSwing() {
     <div class="s-item"><b>型態與排序</b><p>${Object.values(R.setups).map((s) => `${s.name}：${s.desc}`).join("；")}。同股同日兩者皆符合以前者計。<b>排序＝綜合分</b>：同日分位數加權「離 60 日高深度（被殺最深的先反彈，ρ +0.38）／量比低（量能失控的反彈日反而弱，ρ −0.17）／20 日均成交值大（閘門內 ρ +0.25）」；
       法人買賣超經檢驗無排序力（ρ ≈ 0）、20 日報酬與深度重疊、融資增減偏噪音，皆不採用。日內排序力本就有限（ρ 0.1～0.2）——閘門對不對遠比挑哪幾檔重要。
       排除處置股、ETF、持倉中或 ${R.dedup_days} 日內剛交易過的股票。</p></div>
-    <div class="s-item"><b>進出場與模擬</b><p>隔日開盤市價進場，開盤即漲停視為買不到；${swingExitText(EX)}${EX.lock_trail_pct ? ` <span class="muted">2026-11-05 採納：原「第 5 日起 +15% 停利」的第 5 日限制來自需求而非實證；改成地板後移停在 3 年引擎重放 4 事件中 3 事件改善、官方與實際 64 筆反事實皆優（<a href="https://github.com/kenhuangads/stock-pick/blob/main/docs/swing_exit_research_2026-11-05.md" target="_blank" rel="noopener">研究</a>）。</span>` : ""}
+    <div class="s-item"><b>進出場與模擬</b><p>隔日開盤市價進場，開盤即漲停視為買不到；${swingExitText(EX)}${EX.lock_trail_pct ? ` <span class="muted">2026-11-05 採納：原「第 5 日起 +15% 停利」的第 5 日限制來自需求而非實證；改成地板後移停在 3 年引擎重放 4 事件中 3 事件改善、官方與實際 64 筆反事實皆優（<a href="https://github.com/kenhuangads/stock-pick/blob/main/docs/swing_exit_research_2026-11-05.md" target="_blank" rel="noopener">研究</a>）。</span>` : ""}${EX.floor_decay_pp ? ` <span class="muted">2026-12-11 採納地板遞減：漲 20% 以上卻差幾點沒碰到地板、到第 10 日又吐回的單（如 7711、3450）改在降低後的地板賣出或鎖利；3 年 3/3 事件、2026 官方 2/2 事件、實際 87 筆反事實皆改善，停損寬度／持有天數／跳空濾網等其他改法跨事件不一致不採用（<a href="https://github.com/kenhuangads/stock-pick/blob/main/docs/swing_exit_research_2026-11-05.md#地板遞減" target="_blank" rel="noopener">研究</a>）。</span>` : ""}
       日K悲觀順序（同日先停損）。成本：手續費 ×2 ＋ 證交稅 0.3%（非當沖）。最多 ${R.max_positions} 檔、每檔權益 ${R.position_pct}%（${R.max_positions} 檔滿倉＝${R.max_positions * R.position_pct}%，可於 \`swing.position_pct\` 調整）${R.t2_max_positions > R.max_positions ? `；反彈確認日（T2）槽位可擴大到 ${R.t2_max_positions} 檔，需預留這部分資金` : ""}。</p></div>
     <div class="s-item"><b>限制</b><p>樣本只有 4 次 V 型反彈（2024-08、2025-04、2026-03、2026-07），沒有長空頭；反彈日隔天部分股票鎖漲停買不到，實際容量比表格小。
       完整研究：<a href="https://github.com/kenhuangads/stock-pick/blob/main/docs/swing_research.md" target="_blank" rel="noopener">docs/swing_research.md</a>。</p></div>`;

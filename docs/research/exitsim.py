@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 """通用波段出場模擬（悲觀日K，與 swing.simulate_signal 同口徑）＋進場特徵。
 rule 鍵：stop_pct, target_pct | target_mode in {None,'atr','retrace'} (k/r, tmin, tmax), min_hold_days, max_hold_days,
-         trail_pct（純移停）, lock_trail_pct（目標價成地板後移停）, max_hold_locked。"""
+         trail_pct（純移停）, lock_trail_pct（目標價成地板後移停）, max_hold_locked；
+研究用（2026-12-11）：max_gap/min_gap（開盤跳空濾網）、stop_mode="atr"（stop_k/stop_min/stop_max）、
+         decay_start/decay_pp/decay_min（未鎖利地板隨天數下降，已採納為 floor_decay_*）、ext_min_pct/ext_floor_pct（時間到仍獲利轉鎖利）。"""
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
@@ -56,13 +58,26 @@ def make(S, N, fees, lots, tax, mkt5=None, ew=None):
         if r["o"][fi] >= lu - 1e-9:
             return {"status": "unfilled"}
         fill = r["o"][fi]
-        hard = round_tick(fill * (1 - rule["stop_pct"] / 100), "down"); stop = hard
+        if rule.get("max_gap") is not None or rule.get("min_gap") is not None:
+            # 研究用進場濾網：開盤相對訊號日收盤的跳空超出範圍就不買（09:00 看到開盤價即可判斷）
+            g = (fill / r["c"][t] - 1) * 100
+            if (rule.get("max_gap") is not None and g > rule["max_gap"] + 1e-9) or \
+               (rule.get("min_gap") is not None and g < rule["min_gap"] - 1e-9):
+                return {"status": "unfilled", "filtered": True}
+        stop_pct = rule["stop_pct"]
+        if rule.get("stop_mode") == "atr":
+            a = (feat or {}).get("atr") or atr_pct(code, t)
+            stop_pct = clamp(rule["stop_k"] * a, rule["stop_min"], rule["stop_max"]) if a else rule["stop_pct"]
+        hard = round_tick(fill * (1 - stop_pct / 100), "down"); stop = hard
         tgt_pct = target_pct_of(rule, code, t, fill, feat)
         target = round_tick(fill * (1 + tgt_pct / 100), "up") if tgt_pct else None
         trail = (rule.get("trail_pct") or 0) / 100
         lock_trail = (rule.get("lock_trail_pct") or 0) / 100
         min_hold = rule.get("min_hold_days", 0); max_hold = rule["max_hold_days"]
         max_hold_locked = rule.get("max_hold_locked", max_hold)
+        decay_start = rule.get("decay_start"); decay_pp = rule.get("decay_pp") or 0
+        decay_min = rule.get("decay_min", rule.get("tmin") or 8)
+        extended = False
         peak = fill; prevc = r["c"][t]; pend = False; locked_mode = False; floor = None
         # 未鎖利前的停損上移（研究用）：pre_trail_pct＝進場後最高收盤回落 k% 的移動停損；be_trigger_pct／be_level_pct＝
         # 收盤曾達 +X% 後停損移到成交價 +Y%（保本）。只在收盤後更新、隔日生效；鎖利後改由 lock_trail 接手。
@@ -77,6 +92,9 @@ def make(S, N, fees, lots, tax, mkt5=None, ew=None):
                 continue
             d = j - fi
             exit_px = reason = None
+            tgt = target   # 當日地板（研究用 decay：未鎖利者第 decay_start 日後每日降 decay_pp 點，最低 decay_min）
+            if target is not None and decay_pp and decay_start is not None and d > decay_start and not locked_mode:
+                tgt = min(target, round_tick(fill * (1 + max(decay_min, tgt_pct - decay_pp * (d - decay_start)) / 100), "up"))
             if first15 is None and h >= fill * 1.15 - 1e-9:
                 first15 = d
             if pend:
@@ -96,45 +114,50 @@ def make(S, N, fees, lots, tax, mkt5=None, ew=None):
                         pend = True
                     else:
                         exit_px, reason = cur_stop, stop_reason
-                if exit_px is None and not pend and target is not None and not locked_mode and d >= min_hold and (o >= target or h >= target):
+                if exit_px is None and not pend and tgt is not None and not locked_mode and d >= min_hold and (o >= tgt or h >= tgt):
                     tm = rule.get("touch_mode")   # 摸到地板當天的「可執行」版本（研究用；None＝模型版，以收盤價判斷）
                     if lock_trail and callable(rule.get("on_touch")):
                         # 外部判斷（例如用小時K／5分K還原摸到地板後是否再跌回）：回傳 "lock" 或 ("sell", 價格)
-                        dec = rule["on_touch"](code, j, o, h, l, c, target)
+                        dec = rule["on_touch"](code, j, o, h, l, c, tgt)
                         if dec == "lock":
-                            locked_mode, floor, peak = True, target, c
+                            locked_mode, floor, peak = True, tgt, c
                         else:
                             exit_px, reason = dec[1], "target"
                     elif lock_trail and tm == "close":
                         # 收盤前才判斷：守住→鎖利；守不住→收盤價賣（收盤集合競價可執行）
-                        if c >= target:
-                            locked_mode, floor, peak = True, target, c
+                        if c >= tgt:
+                            locked_mode, floor, peak = True, tgt, c
                         else:
                             exit_px, reason = c, "target"
                     elif lock_trail and tm in ("stop_opt", "stop_pess"):
                         # 摸到地板後掛觸價賣單在地板：跳空開在地板之上→盤中跌到地板就賣、沒跌到才鎖利（日K可確定）；
                         # 從下方摸到→摸到之後有沒有再跌回地板，日K看不出：opt 假設沒有（收盤守住即鎖利）、pess 假設有（一律地板賣）
-                        if o >= target:
-                            if l <= target:
-                                exit_px, reason = target, "target"
+                        if o >= tgt:
+                            if l <= tgt:
+                                exit_px, reason = tgt, "target"
                             else:
-                                locked_mode, floor, peak = True, target, c
-                        elif tm == "stop_opt" and c >= target:
-                            locked_mode, floor, peak = True, target, c
+                                locked_mode, floor, peak = True, tgt, c
+                        elif tm == "stop_opt" and c >= tgt:
+                            locked_mode, floor, peak = True, tgt, c
                         else:
-                            exit_px, reason = target, "target"
-                    elif lock_trail and c >= target:
-                        locked_mode, floor, peak = True, target, c
+                            exit_px, reason = tgt, "target"
+                    elif lock_trail and c >= tgt:
+                        locked_mode, floor, peak = True, tgt, c
                     else:
-                        exit_px, reason = (o if o >= target else target), "target"
+                        exit_px, reason = (o if o >= tgt else tgt), "target"
                 if exit_px is None and not pend and d >= (max_hold_locked if locked_mode else max_hold):
-                    exit_px, reason = c, "time"
+                    if (not locked_mode and lock_trail and rule.get("ext_min_pct") is not None and d < max_hold_locked
+                            and c >= fill * (1 + rule["ext_min_pct"] / 100) - 1e-9):
+                        # 研究用：時間到但仍有獲利 → 不賣，改鎖利（地板＝成本＋ext_floor_pct），移停接手到 max_hold_locked
+                        locked_mode, floor, peak, extended = True, round_tick(fill * (1 + rule.get("ext_floor_pct", 0) / 100), "up"), c, True
+                    else:
+                        exit_px, reason = c, "time"
             mfe = max(mfe, h / fill - 1); mae = min(mae, l / fill - 1)
             if exit_px is not None:
                 net = swing.swing_net(fill, exit_px, lots, fees, tax)[0]
                 return {"status": "closed", "fill": fill, "fill_idx": fi, "exit": exit_px, "exit_idx": j, "reason": reason, "days": d,
                         "ret_pct": round(net / (fill * lots * 1000) * 100, 2), "mfe": mfe * 100, "mae": mae * 100,
-                        "first15": first15, "tgt_pct": tgt_pct}
+                        "first15": first15, "tgt_pct": tgt_pct, "stop_pct": stop_pct, "ext": extended, "locked": locked_mode}
             if trail and not pend:
                 peak = max(peak, c); stop = max(stop, round_tick(peak * (1 - trail), "down"))
             elif locked_mode and not pend:
@@ -164,6 +187,9 @@ CANDIDATES = {
     "鎖利15%@1d→移停8%/20d": {**F, "min_hold_days": 1, "lock_trail_pct": 8, "max_hold_locked": 20},
     "鎖利回撤50%@1d→移停5%/20d": {**F, "min_hold_days": 1, "target_pct": None, "target_mode": "retrace", "r": 0.5, "tmin": 8, "tmax": 30, "lock_trail_pct": 5, "max_hold_locked": 20},
     "鎖利ATR×4@1d→移停5%/20d": {**F, "min_hold_days": 1, "target_pct": None, "target_mode": "atr", "k": 4, "tmin": 8, "tmax": 30, "lock_trail_pct": 5, "max_hold_locked": 20},
+    "鎖利回撤50%@1d→移停8%/20d": {**F, "min_hold_days": 1, "target_pct": None, "target_mode": "retrace", "r": 0.5, "tmin": 8, "tmax": 30, "lock_trail_pct": 8, "max_hold_locked": 20},
+    "鎖利回撤50%@1d→移停8%/30d": {**F, "min_hold_days": 1, "target_pct": None, "target_mode": "retrace", "r": 0.5, "tmin": 8, "tmax": 30, "lock_trail_pct": 8, "max_hold_locked": 30},
+    "鎖利回撤50%(10~30)@1d→移停8%": {**F, "min_hold_days": 1, "target_pct": None, "target_mode": "retrace", "r": 0.5, "tmin": 10, "tmax": 30, "lock_trail_pct": 8, "max_hold_locked": 20},
     "T40 純移停12%/40d(−8)": {"stop_pct": 8, "trail_pct": 12, "max_hold_days": 40},
 }
 

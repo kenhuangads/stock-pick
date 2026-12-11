@@ -54,7 +54,8 @@ def main():
             "code": p["code"], "name": p["name"], "tier": p.get("tier"), "fill": p["fill"], "fill_date": p.get("fill_date"),
             "last": p.get("last"), "ret_pct": p.get("ret_pct"),
             "guard": p.get("stop"), "guard_kind": "移停水位" if lock else "停損",
-            "floor": p.get("floor") if lock else p.get("target"), "locked": lock, "peak": p.get("peak"),
+            # 未鎖利：今天適用的地板（地板遞減規則下每天更新）；已鎖利：鎖定的地板
+            "floor": p.get("floor") if lock else (p.get("target_next") or p.get("target")), "locked": lock, "peak": p.get("peak"),
             "remaining_days": p.get("remaining_days"), "limit_down_lock": bool(p.get("lock")),
         })
     pending = [{"code": p["code"], "name": p["name"], "tier": p.get("tier"), "ref_stop": p.get("ref_stop"),

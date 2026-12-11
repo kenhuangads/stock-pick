@@ -295,6 +295,9 @@ def simulate_signal(S, code, t, rules, fees_cfg, lots, tax_rate):
       觸及地板但當天收盤又跌回地板下 → 照固定模式在地板賣。未鎖利者 max_hold_days 日時間出場、鎖利後
       max_hold_locked 日。地板可為固定 target_pct 或 target_mode=retrace 的自適應值（見 _target_pct）。
       依據：3 年引擎重放 4 事件 3/4 改善、官方與實際 64 筆反事實皆優於固定 +15%（docs/swing_exit_research_2026-11-05.md）
+    - 地板遞減（floor_decay_start／floor_decay_pp，2026-12-11 採納）：未鎖利者第 floor_decay_start 日之後（d > start），
+      地板每日降 floor_decay_pp 個百分點、最低 target_min_pct；碰到當日地板的處理同上（收盤守住鎖利、守不住在地板賣）。
+      依據：漲 20%+ 卻差幾點沒碰到地板、到第 10 日吐回的單；3 年 3/3 事件、官方 2/2 事件、實際 87 筆反事實皆改善
     - 純移停模式（trail_pct > 0，研究用、未採用）：停損水位＝max(硬停損, 進場後最高收盤×(1−trail))、不設停利"""
     r = S.get(code)
     n = len(r["c"])
@@ -316,6 +319,15 @@ def simulate_signal(S, code, t, rules, fees_cfg, lots, tax_rate):
     min_hold = rules.get("min_hold_days", 0)
     max_hold = rules["max_hold_days"]
     max_hold_locked = rules.get("max_hold_locked") or max_hold
+    decay_start, decay_pp = rules.get("floor_decay_start"), rules.get("floor_decay_pp") or 0
+    decay_min = rules.get("target_min_pct", 8)
+
+    def floor_at(d):
+        """第 d 日（進場日 d0）未鎖利時的地板價：floor_decay 規則下第 start 日之後每日降 pp 點、最低 target_min_pct。"""
+        if target is None or not decay_pp or decay_start is None or d <= decay_start:
+            return target
+        return min(target, round_tick(fill * (1 + max(decay_min, tgt_pct - decay_pp * (d - decay_start)) / 100), "up"))
+
     res = {"status": "open", "fill": fill, "fill_idx": fi, "stop": stop, "stop0": hard, "target": target,
            "target_pct": round(tgt_pct, 2) if tgt_pct else None,
            "mfe_pct": 0.0, "mae_pct": 0.0, "lock": False, "trail_pct": rules.get("trail_pct") or None,
@@ -345,14 +357,17 @@ def simulate_signal(S, code, t, rules, fees_cfg, lots, tax_rate):
                     pend = True
                 else:
                     exit_px, reason = cur_stop, stop_reason
-            if exit_px is None and not pend and target is not None and not locked_mode and d >= min_hold \
-                    and (o >= target or h >= target):
-                if lock_trail and c >= target:
-                    locked_mode, floor, peak = True, target, c   # 鎖利：地板成立、開始追蹤收盤高點
+            tgt = floor_at(d) if not locked_mode else target   # 當日地板（地板遞減規則下隨天數下降）
+            if exit_px is None and not pend and tgt is not None and not locked_mode and d >= min_hold \
+                    and (o >= tgt or h >= tgt):
+                if tgt < target - 1e-9:
+                    res["floor_eff"] = tgt   # 碰到的是遞減後的地板
+                if lock_trail and c >= tgt:
+                    locked_mode, floor, peak = True, tgt, c   # 鎖利：地板成立、開始追蹤收盤高點
                     res.update({"locked": True, "floor": floor, "peak": peak, "lock_idx": j,
                                 "stop": max(floor, round_tick(peak * (1 - lock_trail), "down"))})
                 else:
-                    exit_px, reason = (o if o >= target else target), "target"
+                    exit_px, reason = (o if o >= tgt else tgt), "target"
             if exit_px is None and not pend and d >= (max_hold_locked if locked_mode else max_hold):
                 exit_px, reason = c, "time"
         res["mfe_pct"] = round(max(res["mfe_pct"], (h / fill - 1) * 100), 2)
@@ -372,6 +387,9 @@ def simulate_signal(S, code, t, rules, fees_cfg, lots, tax_rate):
         prevc = c
     res.update({"days": last_j - fi, "last": r["c"][last_j], "last_idx": last_j, "lock": pend,
                 "ret_pct": round((r["c"][last_j] / fill - 1) * 100, 2)})   # 未實現（未扣費）
+    if not locked_mode and target is not None:
+        nxt = floor_at(last_j - fi + 1)   # 下一個交易日適用的地板（地板遞減規則下每天更新）
+        res.update({"target_next": nxt, "target_next_pct": round((nxt / fill - 1) * 100, 2)})
     return res
 
 
@@ -507,7 +525,7 @@ def process(cfg, snaps, days, allow_new=True):
             base.update({"fill": r["fill"], "fill_date": dates[r["fill_idx"]], "stop": r["stop"], "stop0": r.get("stop0"),
                          "target": r["target"],
                          "target_pct": r.get("target_pct"), "locked": bool(r.get("locked")),
-                         "floor": r.get("floor"), "peak": r.get("peak"),
+                         "floor": r.get("floor"), "peak": r.get("peak"), "floor_eff": r.get("floor_eff"),
                          "mfe_pct": r["mfe_pct"], "mae_pct": r["mae_pct"], "days": r["days"], "ret_pct": r["ret_pct"],
                          "rules": rl})
             if r["status"] == "closed":
@@ -516,7 +534,8 @@ def process(cfg, snaps, days, allow_new=True):
             else:
                 mh = (rl.get("max_hold_locked") or rl["max_hold_days"]) if r.get("locked") else rl["max_hold_days"]
                 base.update({"last": r["last"], "last_date": dates[r["last_idx"]], "lock": r["lock"],
-                             "remaining_days": max(0, mh - r["days"])})
+                             "remaining_days": max(0, mh - r["days"]),
+                             "target_next": r.get("target_next"), "target_next_pct": r.get("target_next_pct")})
         return base
 
     # 歷史最高同時持倉：只是事實紀錄——舊規則時期（上限 20／30 檔、每檔 5%）的峰值不能乘上現行每檔比重當資金需求
