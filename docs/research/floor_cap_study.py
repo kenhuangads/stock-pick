@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """鎖利地板上限敏感度：現行（回撤 50%、夾 8~30%、第 1 日起鎖利、移停 8%、鎖利後 20 日）只換上限 15/20/25/30/40/無上限，
-另附固定地板 15%／20%。3 年 Yahoo（現行閘門：T1 −13%、T1 只 R2c、≤3）＋官方快照＋模組實際 64 筆反事實。"""
+另附固定地板 15%／20%。3 年 Yahoo（現行閘門：T1 −13%、T1 只 R2c、≤3）＋官方快照＋模組實際 64 筆反事實。
+用法：python docs/research/floor_cap_study.py [--yahoo=含 yahoo3y 的資料夾] [--decay=cfg|off|start,pp]
+  --decay 預設 cfg＝現行規則（2026-12-11 起含地板遞減）；off＝採納前規則（重現 2026-11-13 的數字）。"""
 import json, sys
 from collections import defaultdict
 from pathlib import Path
@@ -10,12 +12,24 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 import swing, twstock
 from exitsim import make, layer2, summ
 
-OLD = Path(__file__).parent   # 需 yahoo3y/*.json（3 年 Yahoo 日K，不在 repo）
+OPT = dict(a[2:].split("=", 1) for a in sys.argv[1:] if a.startswith("--") and "=" in a)
+OLD = Path(OPT.get("yahoo", Path(__file__).parent))   # 需 yahoo3y/*.json（3 年 Yahoo 日K，不在 repo）
 cfg = json.load(open(str(Path(__file__).resolve().parents[2] / "config.json"), encoding="utf-8"))
 scfg = swing.swing_cfg(cfg)
 fees, lots, tax, CAP = cfg["fees"], scfg["lots"], scfg["swing_tax"], scfg["max_positions"]
+# 地板遞減（2026-12-11 採納）：--decay=cfg（預設，依 config.swing.exit.floor_decay_*）｜off（採納前規則，重現 12/11 前的報告）｜start,pp
+_dec, _ex = OPT.get("decay", "cfg"), scfg["exit"]
+if _dec == "off":
+    DEC = {}
+elif _dec == "cfg":
+    DEC = {"decay_start": _ex["floor_decay_start"], "decay_pp": _ex["floor_decay_pp"]} if _ex.get("floor_decay_pp") else {}
+else:
+    _a, _b = _dec.split(",")
+    DEC = {"decay_start": int(_a), "decay_pp": float(_b)}
+DEC_TXT = f"未鎖利地板第 {DEC['decay_start'] + 1} 日起每天降 {DEC['decay_pp']:g} 點（最低 8%）" if DEC else "無地板遞減（2026-12-11 前規則）"
+print(f"共同設定：{DEC_TXT}（--decay={_dec}）")
 BASE = {"stop_pct": 7, "target_pct": None, "target_mode": "retrace", "r": 0.5, "tmin": 8, "tmax": 30,
-        "min_hold_days": 1, "max_hold_days": 10, "lock_trail_pct": 8, "max_hold_locked": 20}
+        "min_hold_days": 1, "max_hold_days": 10, "lock_trail_pct": 8, "max_hold_locked": 20, **DEC}
 RULES = {
     "上限15%": {**BASE, "tmax": 15},
     "上限20%": {**BASE, "tmax": 20},
@@ -23,8 +37,8 @@ RULES = {
     "上限30%（現行）": BASE,
     "上限40%": {**BASE, "tmax": 40},
     "無上限": {**BASE, "tmax": 999},
-    "固定地板15%": {"stop_pct": 7, "target_pct": 15, "min_hold_days": 1, "max_hold_days": 10, "lock_trail_pct": 8, "max_hold_locked": 20},
-    "固定地板20%": {"stop_pct": 7, "target_pct": 20, "min_hold_days": 1, "max_hold_days": 10, "lock_trail_pct": 8, "max_hold_locked": 20},
+    "固定地板15%": {"stop_pct": 7, "target_pct": 15, "min_hold_days": 1, "max_hold_days": 10, "lock_trail_pct": 8, "max_hold_locked": 20, **DEC},
+    "固定地板20%": {"stop_pct": 7, "target_pct": 20, "min_hold_days": 1, "max_hold_days": 10, "lock_trail_pct": 8, "max_hold_locked": 20, **DEC},
 }
 CUR = "上限30%（現行）"
 

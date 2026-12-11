@@ -2,8 +2,9 @@
 """單一崩跌事件的「鎖利地板上限」比較：同一批實際取用的單（ledger taken），只換地板上限重算出場；
 另附該事件所有閘門日的全部訊號（層一）。用來在事件結束後，以同口徑檢查現行上限 30% 是否合適。
 
-用法：python docs/research/floor_cap_event.py [事件起始日，預設 2026-11-04] [--from=YYYY-MM-DD] [--to=YYYY-MM-DD]
+用法：python docs/research/floor_cap_event.py [事件起始日，預設 2026-11-04] [--from=YYYY-MM-DD] [--to=YYYY-MM-DD] [--decay=cfg|off|start,pp]
   --from／--to：只取這段期間內的閘門日（例：同一事件裡的第二波崩跌 --from=2026-11-19）。
+  --decay：各上限共用的地板遞減設定；預設 cfg＝現行規則（2026-12-11 起含地板遞減），off＝採納前規則（重現 11/24、12/09 報告口徑）。
 輸出：Markdown（表格＋逐筆），印到 stdout。資料只用 repo 內的官方快照與 ledger，不需 3 年資料集。
 仍在持有的單以最新收盤計「未實現」並另列，不混入已實現統計；全部出場前的比較會偏向低上限（低上限較早實現贏家）。"""
 import json
@@ -24,8 +25,18 @@ D_FROM, D_TO = OPT.get("from", "0000-00-00"), OPT.get("to", "9999-99-99")
 cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
 scfg = swing.swing_cfg(cfg)
 fees, lots, tax = cfg["fees"], scfg["lots"], scfg["swing_tax"]
+# 地板遞減（2026-12-11 採納）：--decay=cfg（預設，依 config.swing.exit.floor_decay_*）｜off（採納前規則，重現 12/11 前的報告）｜start,pp
+_dec, _ex = OPT.get("decay", "cfg"), scfg["exit"]
+if _dec == "off":
+    DEC = {}
+elif _dec == "cfg":
+    DEC = {"decay_start": _ex["floor_decay_start"], "decay_pp": _ex["floor_decay_pp"]} if _ex.get("floor_decay_pp") else {}
+else:
+    _a, _b = _dec.split(",")
+    DEC = {"decay_start": int(_a), "decay_pp": float(_b)}
+DEC_TXT = f"未鎖利地板第 {DEC['decay_start'] + 1} 日起每天降 {DEC['decay_pp']:g} 點（最低 8%）" if DEC else "無地板遞減（2026-12-11 前規則）"
 BASE = {"stop_pct": 7, "target_pct": None, "target_mode": "retrace", "r": 0.5, "tmin": 8, "tmax": 30,
-        "min_hold_days": 1, "max_hold_days": 10, "lock_trail_pct": 8, "max_hold_locked": 20}
+        "min_hold_days": 1, "max_hold_days": 10, "lock_trail_pct": 8, "max_hold_locked": 20, **DEC}
 RULES = {
     "上限15%": {**BASE, "tmax": 15},
     "上限20%": {**BASE, "tmax": 20},
@@ -33,8 +44,8 @@ RULES = {
     "上限30%（現行）": BASE,
     "上限40%": {**BASE, "tmax": 40},
     "無上限": {**BASE, "tmax": 999},
-    "固定地板15%": {"stop_pct": 7, "target_pct": 15, "min_hold_days": 1, "max_hold_days": 10, "lock_trail_pct": 8, "max_hold_locked": 20},
-    "固定地板20%": {"stop_pct": 7, "target_pct": 20, "min_hold_days": 1, "max_hold_days": 10, "lock_trail_pct": 8, "max_hold_locked": 20},
+    "固定地板15%": {"stop_pct": 7, "target_pct": 15, "min_hold_days": 1, "max_hold_days": 10, "lock_trail_pct": 8, "max_hold_locked": 20, **DEC},
+    "固定地板20%": {"stop_pct": 7, "target_pct": 20, "min_hold_days": 1, "max_hold_days": 10, "lock_trail_pct": 8, "max_hold_locked": 20, **DEC},
 }
 CUR = "上限30%（現行）"
 
@@ -96,6 +107,7 @@ allsig = [(d, s) for d in gate_dates for s in (ledger["days"].get(d) or {}).get(
 newrule = [(d, s) for d, s in taken if (s.get("rules") or {}).get("lock_trail_pct")]
 
 print(f"# 鎖利地板上限比較：事件 {ev['start']}～{ev['end']}（資料至 {dates[-1]}）\n")
+print(f"共同設定：{DEC_TXT}（--decay={_dec}）；各規則只換地板上限。\n")
 print(f"閘門日：{'、'.join(gate_dates)}；實際取用 {len(taken)} 筆（其中新出場規則 {len(newrule)} 筆）；當日全部訊號 {len(allsig)} 筆。\n")
 cur_rows = run(taken, BASE)
 still = [(d, s, r) for d, s, r in cur_rows if r["status"] == "open"]
@@ -137,5 +149,5 @@ for d, s in taken:
     print(f"| {s['code']} {s['name']} | {tier} | {d} | {fmt(fill, 2, False)} | {fmt(tgt, 1, False)} | {fmt(mfe, 1)}% | " + " | ".join(cells) + " |")
 
 print("\n**說明**：同一批單、同一組日K（悲觀順序：同日先停損）只換地板上限；『摸到地板』＝持有期間最高價曾達地板。"
-      "仍持有的單不計入已實現；在全部出場前，低上限因較早實現贏家而看起來較好（偏差），結論以全部出場後的數字為準。"
+      "『摸到地板』以原始地板計（未含遞減）。仍持有的單不計入已實現；在全部出場前，低上限因較早實現贏家而看起來較好（偏差），結論以全部出場後的數字為準。"
       f"未鎖利者最多持有 {BASE['max_hold_days']} 日、鎖利後最多 {BASE['max_hold_locked']} 日（自成交日起算）。")
