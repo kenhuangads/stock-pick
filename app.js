@@ -405,7 +405,7 @@ function renderPicks() {
   $("#picksInfo").innerHTML = healthLine + realLine + gateLine + (n
     ? `${regimeChip}${flipChip}${onChip}📅 <b>${d.generated_on}</b> 收盤後產生 · 適用<b>下一交易日</b>盤中 · 共 <b>${n}</b> 檔${nFb
         ? `（含遞補 ${nFb} 檔，訊號較弱）` : ""}${dawnNote}${mixTxt ? `<br>${mixTxt}` : ""}${emptyMainTxt}
-       <br>已排除處置股／注意股／非當沖標的／不可放空者（做空單）／1張風險超日限者／流動性與波動不足者。${priceLine}${riskSummary}`
+       <br>已排除處置股／注意股／非當沖標的／反向 ETF／不可放空者（做空單）／1張風險超日限者／流動性與波動不足者。${priceLine}${riskSummary}`
     : `${regimeChip}${flipChip}${onChip}本日${book === "short" ? "空方環境下亦" : ""}無符合門檻的標的（${whyEmpty || "可能連續假期後資料待更新，或基礎濾網過嚴"}）。可到「自訂選股」自行研究。`);
   // 反方向候補名單：僅在開盤方向與主方向相反時使用（全市場漲跌家數＝使用者 09:01 可觀察的代理）
   const dbI = rg?.dual_book;
@@ -1232,6 +1232,49 @@ function swingStatCards(st, extra = "") {
     <div class="stat"><div class="lb">單筆平均</div><div class="v ${signCls(st.mean_ret_pct)}">${pctTxt(st.mean_ret_pct)}</div></div>
     <div class="stat"><div class="lb">權益貢獻（每檔 ${DB.swing.rules.position_pct}%）</div><div class="v ${signCls(st.contrib_pct)}">${pctTxt(st.contrib_pct)}</div></div>${extra}`;
 }
+function swingIdleHtml(I) {
+  // 閒置資金停泊（2026-12-15 採納）：閘門沒開時，反彈單以外的資金放 0050；0050 收盤跌破半年線改現金、站回再買
+  if (!I) return "";
+  const head = `<h3 class="swing-h3">🅿️ 閒置資金（閘門沒開時放哪裡）</h3>`;
+  if (I.state !== "park" && I.state !== "cash") return head + `<div class="notice small">${I.etf} 資料未滿 ${I.ma_days} 日，暫時無法判斷半年線，閒置資金先放現金。</div>`;
+  const park = I.state === "park", R = I.record || {};
+  const d5 = (s) => (s ? s.slice(5).replace("-", "/") : "–");
+  const since = I.changed ? `今天收盤${park ? "站上" : "跌破"}半年線`
+    : I.since === R.from ? `${d5(I.since)} 起（可計算起點）` : `${d5(I.since)} 收盤${park ? "站上" : "跌破"}後至今`;
+  const pct2 = (v) => `${Number(v).toFixed(2)}%`;
+  const stats = `<div class="stat-row">
+    <div class="stat${park ? " gauge-open" : ""}"><div class="lb">閒置資金（${d5(I.date)} 收盤判斷）</div><div class="v">${park ? `🅿️ 停泊 ${I.etf}` : "💵 放現金"}</div><div class="note">${since}</div></div>
+    <div class="stat"><div class="lb">${I.etf} 收盤／半年線</div><div class="v">${fmt2(I.close)} <span class="px-sub">／ ${fmt2(I.ma)}</span></div><div class="note">半年線＝${I.ma_days} 日均線（未還原收盤，同一般看盤軟體）</div></div>
+    <div class="stat"><div class="lb">距半年線</div><div class="v ${signCls(I.dist_pct)}">${pctTxt(I.dist_pct)}</div><div class="note">${park ? "收盤跌破就改放現金" : "收盤站上就買回 " + I.etf}</div></div>
+    <div class="stat"><div class="lb">停泊期間 ${I.etf} 報酬（${I.adopted ? d5(I.adopted) + " 前為回算" : "回算"}）</div><div class="v ${signCls(R.park_ret_pct)}">${pctTxt(R.park_ret_pct, 1)}</div><div class="note">${R.bh_from ? `同期一直抱 ${I.etf}：<span class="${signCls(R.bh_ret_pct)}">${pctTxt(R.bh_ret_pct, 1)}</span><br>` : ""}${d5(R.bh_from || R.from)} 起・切換 ${R.n_switches} 次</div></div>
+  </div>`;
+  const icon = I.changed ? (park ? "🟢" : "🔴") : "📋";
+  const acts = `<div class="notice">${icon} <b>下一交易日開盤要做</b>：
+    <ul class="idle-acts">${(I.actions || []).map((a) => `<li>${a.text}</li>`).join("")}</ul>
+    <span class="small muted">反彈單每筆用總資金 ${I.position_pct}%（總資金＝現金＋停泊的 ${I.etf}＋持倉市值）。切換成本：買進手續費 ${pct2(I.fee_pct)}、賣出手續費 ${pct2(I.fee_pct)}＋ETF 證交稅 ${pct2(I.tax_pct)}。</span></div>`;
+  const perRows = (I.periods || []).map((p) => `<tr>
+      <td class="lf" data-v="${p.buy_date}">${p.buy_date}${p.since_data_start ? `<div class="plan muted">可計算起點已在半年線上</div>` : `<div class="plan muted">${p.start} 收盤站上</div>`}</td>
+      <td data-v="${p.buy}">${fmt2(p.buy)}</td>
+      <td data-v="${p.sell_date || "9999"}">${p.done ? `${p.sell_date}<div class="plan muted">${p.end} 收盤跌破</div>` : p.end ? `下一交易日開盤賣出<div class="plan muted">${p.end} 收盤跌破</div>` : "停泊中"}</td>
+      <td data-v="${p.sell}">${fmt2(p.sell)}${p.done ? "" : `<div class="plan muted">最新收盤</div>`}</td>
+      <td data-v="${p.days}">${p.days} 日</td>
+      <td data-v="${p.net_pct}"><b class="${signCls(p.net_pct)}">${pctTxt(p.net_pct)}</b></td></tr>`).join("");
+  const swRows = (I.switches || []).map((s) => `<tr>
+      <td class="lf" data-v="${s.date}">${s.date}${s.live ? "" : ` <span class="muted">回算</span>`}</td>
+      <td>${s.to === "park" ? "🟢 站上 → 隔天買 " + I.etf : "🔴 跌破 → 隔天賣出改現金"}</td>
+      <td data-v="${s.close}">${fmt2(s.close)}</td><td data-v="${s.ma}">${fmt2(s.ma)}</td>
+      <td data-v="${s.dist_pct}" class="${signCls(s.dist_pct)}">${pctTxt(s.dist_pct)}</td></tr>`).join("");
+  const log = `<details class="day-block">
+    <summary><span class="d">停泊紀錄</span><span class="s">${R.from} 起可計算・停泊 ${R.park_days} 日・切換 ${R.n_switches} 次</span>
+      <span class="pnl ${signCls(R.park_ret_pct)}">${pctTxt(R.park_ret_pct, 1)}</span></summary>
+    <div class="notice small" style="margin:0 10px 10px">以官方日K計算（${I.adopted || "採納"} 以前為回算）：買賣價＝判斷日隔天開盤，含手續費與證交稅、<b>不含配息</b>。快照從 2026-02-23 開始，滿 ${I.ma_days} 日才有半年線。</div>
+    <div class="tbl-wrap"><table class="trades sortable"><thead><tr><th class="lf" data-sort="date">買進日</th><th data-sort="num">買價</th><th data-sort="date">賣出日</th><th data-sort="num">賣價</th><th data-sort="num">持有</th><th data-sort="num">淨報酬</th></tr></thead>
+      <tbody>${perRows || `<tr><td class="lf" colspan="6">尚無停泊紀錄</td></tr>`}</tbody></table></div>
+    <div class="tbl-wrap"><table class="trades sortable"><thead><tr><th class="lf" data-sort="date">判斷日（收盤）</th><th data-sort="text">切換</th><th data-sort="num">${I.etf} 收盤</th><th data-sort="num">半年線</th><th data-sort="num">距離</th></tr></thead>
+      <tbody>${swRows || `<tr><td class="lf" colspan="5">可計算以來沒有切換</td></tr>`}</tbody></table></div>
+  </details>`;
+  return head + stats + acts + log;
+}
 function renderSwing() {
   const sw = DB.swing;
   const gauge = $("#swingGauge"), todayBox = $("#swingToday"), posBox = $("#swingPositions");
@@ -1285,9 +1328,12 @@ function renderSwing() {
       ${swingCandList(T.signals.filter((s) => !s.taken && !s.blocked), T.tier, G)}`;
   } else {
     const warn = T.state === "warn" ? `🟡 <b>預警</b>：等權 5 日已跌 ${pctTxt(g.mkt5)}，接近閘門。` : "";
+    const idleTxt = sw.idle && (sw.idle.state === "park" || sw.idle.state === "cash")
+      ? `<br>🅿️ 閒置資金：<b>${sw.idle.state === "park" ? `停泊 ${sw.idle.etf}` : "放現金"}</b>（${sw.idle.etf} ${sw.idle.state === "park" ? "在" : "跌破"}半年線${sw.idle.changed ? "，今天剛切換" : ""}；見下方）` : "";
     todayBox.innerHTML = `<div class="notice">${warn || "⚪ <b>待命</b>：閘門未開啟，今日沒有波段建議單。"}
-      模組只在市場急跌後的反彈日產單（3 年實證平時所有型態皆無正期望）。<br><span class="small">${gateRule}</span></div>`;
+      模組只在市場急跌後的反彈日產單（3 年實證平時所有型態皆無正期望）。${idleTxt}<br><span class="small">${gateRule}</span></div>`;
   }
+  $("#swingIdle").innerHTML = swingIdleHtml(sw.idle);
 
   // 持倉
   const P = sw.positions || [];
@@ -1300,7 +1346,7 @@ function renderSwing() {
   const S = sw.summary || {};
   sumBox.innerHTML = swingStatCards(S, `<div class="stat"><div class="lb">事件 / 閘門日</div><div class="v">${S.n_events || 0} / ${S.n_gate_days || 0}</div></div>
     <div class="stat"><div class="lb">資金需求（現行規則）</div><div class="v">${Math.max(R.max_positions, R.t2_max_positions || 0) * R.position_pct}%</div>
-      <div class="note">最多 ${Math.max(R.max_positions, R.t2_max_positions || 0)} 檔 × 每檔 ${R.position_pct}%${S.peak_open ? `<br>歷史最高同時 ${S.peak_open} 檔${S.peak_open_date ? `（${S.peak_open_date}${S.peak_open_cap ? `，當時上限 ${S.peak_open_cap} 檔` : ""}）` : ""}` : ""}</div></div>`);
+      <div class="note">最多 ${Math.max(R.max_positions, R.t2_max_positions || 0)} 檔 × 每檔 ${R.position_pct}%${S.peak_open ? `<br>歷史最高同時 ${S.peak_open} 檔${S.peak_open_date ? `（${S.peak_open_date}${S.peak_open_cap ? `，當時上限 ${S.peak_open_cap} 檔` : ""}）` : ""}` : ""}${sw.idle?.enabled ? `<br>其餘資金依半年線停泊 ${sw.idle.etf} 或放現金` : ""}</div></div>`);
   const split = tierSplitHtml(S.by_tier);
   $("#swingTierSplit").hidden = !split;
   $("#swingTierSplit").innerHTML = split ? `<b>依進場日層級</b>（T1＝深跌日、T2＝反彈確認日；滑過徽章看說明）<br>${split}
@@ -1331,6 +1377,10 @@ function renderSwing() {
       排除處置股、ETF、持倉中或 ${R.dedup_days} 日內剛交易過的股票。</p></div>
     <div class="s-item"><b>進出場與模擬</b><p>隔日開盤市價進場，開盤即漲停視為買不到；${swingExitText(EX)}${EX.lock_trail_pct ? ` <span class="muted">2026-11-05 採納：原「第 5 日起 +15% 停利」的第 5 日限制來自需求而非實證；改成地板後移停在 3 年引擎重放 4 事件中 3 事件改善、官方與實際 64 筆反事實皆優（<a href="https://github.com/kenhuangads/stock-pick/blob/main/docs/swing_exit_research_2026-11-05.md" target="_blank" rel="noopener">研究</a>）。</span>` : ""}${EX.floor_decay_pp ? ` <span class="muted">2026-12-11 採納地板遞減：漲 20% 以上卻差幾點沒碰到地板、到第 10 日又吐回的單（如 7711、3450）改在降低後的地板賣出或鎖利；3 年 3/3 事件、2026 官方 2/2 事件、實際 87 筆反事實皆改善，停損寬度／持有天數／跳空濾網等其他改法跨事件不一致不採用（<a href="https://github.com/kenhuangads/stock-pick/blob/main/docs/swing_exit_research_2026-11-05.md#地板遞減" target="_blank" rel="noopener">研究</a>）。</span>` : ""}
       日K悲觀順序（同日先停損）。成本：手續費 ×2 ＋ 證交稅 0.3%（非當沖）。最多 ${R.max_positions} 檔、每檔權益 ${R.position_pct}%（${R.max_positions} 檔滿倉＝${R.max_positions * R.position_pct}%，可於 \`swing.position_pct\` 調整）${R.t2_max_positions > R.max_positions ? `；反彈確認日（T2）槽位可擴大到 ${R.t2_max_positions} 檔，需預留這部分資金` : ""}。</p></div>
+    ${sw.idle?.enabled ? `<div class="s-item"><b>閒置資金停泊（${sw.idle.adopted || ""} 起）</b><p>閘門 3 年只開 1.5% 的交易日（事件間隔最長約 15 個月），資金大多閒置。規則：反彈單以外的資金停泊在 ${sw.idle.etf}；${sw.idle.etf} 收盤跌破半年線（${sw.idle.ma_days} 日均線）就下一交易日開盤賣出改放現金，站回再買；閘門開時每筆反彈單從 ${sw.idle.etf} 撥出總資金 ${sw.idle.position_pct}%，出場後若仍在半年線上就買回。
+      研究（逐日模擬、訊號隔天才換）：3 年 +338%（只放現金 +75%、0050 一直抱 +241%）、2026-05～12 官方 +31.6%（只放現金 +29.2%、0050 一直抱 −10%），最大回撤 −21%～−22%（只放現金 −5%～−20%）。
+      <b>多出來的報酬來自承擔大盤漲跌，不是選股優勢</b>；3 年樣本是強多頭，盤整或緩跌時半年線會來回切換、被巴。季線（60 日）對換倉時機太敏感，不採用。
+      同時檢驗過的「放寬閘門」（35 組參數）與「法人連買」皆無效（<a href="https://github.com/kenhuangads/stock-pick/blob/main/docs/swing_idle_research_2026-12-15.md" target="_blank" rel="noopener">研究</a>）。</p></div>` : ""}
     <div class="s-item"><b>限制</b><p>樣本只有 4 次 V 型反彈（2024-08、2025-04、2026-03、2026-07），沒有長空頭；反彈日隔天部分股票鎖漲停買不到，實際容量比表格小。
       完整研究：<a href="https://github.com/kenhuangads/stock-pick/blob/main/docs/swing_research.md" target="_blank" rel="noopener">docs/swing_research.md</a>。</p></div>`;
 }

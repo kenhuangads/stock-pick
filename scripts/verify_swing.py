@@ -1,7 +1,8 @@
 """波段紀錄審計：以 ledger（規則隨單寫入）＋官方快照重算整個 state，須與存檔逐筆一致。
 
 檢查項目：
-1. 重算一致——trades / positions / unfilled / pending 的成交、出場、原因、損益與 state.json 完全相同
+1. 重算一致——trades / positions / unfilled / pending 的成交、出場、原因、損益與 state.json 完全相同；
+   閒置資金停泊（idle：狀態、半年線、切換紀錄、停泊期間）亦須一致
 2. 結構——閘門未開啟不得有訊號；同日取用數不得超過空槽；標記「漲停買不到」者開盤價必須 ≥ 漲停價
 3. 時效——ledger 最後處理日落後最新快照時只警告（不阻斷當沖資料 commit）
 
@@ -43,6 +44,10 @@ def audit():
             diff = [f for f in FIELDS if a[k].get(f) != b[k].get(f)]
             if diff:
                 issues.append(f"{key} {k[0]} {k[1]} 重算不一致：" + "、".join(f"{f} {a[k].get(f)}≠{b[k].get(f)}" for f in diff))
+    ia, ib = state.get("idle"), recomputed.get("idle")
+    if json.dumps(ia, sort_keys=True, ensure_ascii=False) != json.dumps(ib, sort_keys=True, ensure_ascii=False):
+        keys = sorted(k for k in set(ia or {}) | set(ib or {}) if (ia or {}).get(k) != (ib or {}).get(k))
+        issues.append("閒置資金停泊（idle）重算不一致：" + "、".join(keys or ["整個區塊"]))
     scfg = swing.swing_cfg(cfg)
     n_sig = n_taken = 0
     for d, rec in sorted(days.items()):

@@ -4,7 +4,7 @@
 用法：python scripts/morning_check.py [--json]
 - 預期資料日＝台北時間「今天以前」最近一個有行情的交易日（以 TPEx 當日行情是否存在判定，自動跳過週末與休市日）。
 - 輸出：是否已更新（fresh）、預期與實際資料日、持倉逐檔價位（未鎖利＝停損／鎖利地板；已鎖利＝移停水位／地板），
-  以及今天開盤要買進的待進場單（參考價）。結束碼：已更新 0、未更新 2（排程據此決定要不要手動觸發每日更新）。
+  今天開盤要買進的待進場單（參考價），以及閒置資金今天要停泊 0050 還是放現金（半年線規則，2026-12-15 起）。結束碼：已更新 0、未更新 2（排程據此決定要不要手動觸發每日更新）。
 
 價位何時會變：未鎖利持倉的停損（成交價 −7%）與鎖利地板在成交當天就固定，不會每天變；
 每天會變的是「已鎖利」持倉的移停水位（收盤高點 × 0.92，不低於地板）、鎖利狀態、剩餘天數，以及新成交單的價位。
@@ -61,9 +61,12 @@ def main():
     pending = [{"code": p["code"], "name": p["name"], "tier": p.get("tier"), "ref_stop": p.get("ref_stop"),
                 "ref_target": p.get("ref_target"), "ref_target_pct": p.get("ref_target_pct")}
                for p in state.get("pending", [])]
+    idle = state.get("idle") or None
     out = {"fresh": fresh, "expected_date": expected, "expected_verified": verified, "data_date": have,
            "market_date": market.get("date"), "updated_at": state.get("updated_at"),
-           "positions": pos, "pending": pending, "exit_rule": ex}
+           "positions": pos, "pending": pending, "exit_rule": ex,
+           "idle": None if not idle else {k: idle.get(k) for k in ("etf", "state", "changed", "since", "close", "ma", "ma_days",
+                                                                    "dist_pct", "actions")}}
     if as_json:
         print(json.dumps(out, ensure_ascii=False, indent=1))
     else:
@@ -80,6 +83,12 @@ def main():
             for p in pending:
                 print(f"  {p['code']} {p['name']} [{p['tier']}] 參考停損 {p['ref_stop']}・參考地板 {p['ref_target']}"
                       f"{'（+' + str(p['ref_target_pct']) + '%）' if p.get('ref_target_pct') else ''}")
+        if idle and idle.get("state") in ("park", "cash"):
+            where = f"停泊 {idle['etf']}" if idle["state"] == "park" else "放現金"
+            print(f"閒置資金：{where}（{idle['etf']} 昨收 {idle['close']}、{idle['ma_days']} 日線 {idle['ma']}、{idle['dist_pct']:+.2f}%"
+                  f"{'，昨天收盤剛切換' if idle.get('changed') else ''}）")
+            for a in idle.get("actions") or []:
+                print(f"  {'⚠️ ' if a.get('kind') != 'hold' else ''}{a['text']}")
     return 0 if fresh else 2
 
 

@@ -6,7 +6,7 @@
 停泊：0050 還原權值收盤（含配息、2025-06 一拆四已還原）；切換成本＝賣 0050 手續費 0.04%＋證交稅 0.1%、買回 0.04%，
 於進場時一次扣 0.18%。進場以前一日收盤的 0050 市值計算（忽略當日 0050 開盤跳空）。持有中的單以最新收盤計。
 趨勢濾網：前一日收盤站上 n 日均線才停泊、否則現金（trend60／trend120）；L 版＝訊號晚一天才換（保守，避免「看收盤、用同一個收盤成交」）。
-用法：python docs/research/swing_idle_parking.py --yahoo=含 yahoo3y 的資料夾 [--etf=0050.json]"""
+用法：python docs/research/swing_idle_parking.py --yahoo=含 yahoo3y 的資料夾 [--etf=0050.json] [--ma=raw]"""
 import json, sys
 from collections import defaultdict
 from pathlib import Path
@@ -23,15 +23,17 @@ SWITCH_COST = 0.0018
 etf = json.loads(Path(gx.OPT.get("etf", Path(gx.YDIR) / "yahoo_etf" / "0050.json")).read_text(encoding="utf-8"))
 ADJ = {d: a for d, a in zip(etf["d"], etf["adj"]) if a}
 _ED = sorted(ADJ)
+# --ma=raw：均線改用未還原收盤（工具實際採用；報酬仍用還原價）。預設 adj＝研究原版
+MA_PX = {d: c for d, c in zip(etf["d"], etf["c"]) if c and d in ADJ} if gx.OPT.get("ma") == "raw" else ADJ
 
 
 def ma_above(d, n):
-    """d 當天收盤後判斷：0050 還原收盤 > n 日均線（資料不足回 None）。"""
-    k = _ED.index(d) if d in ADJ else None
+    """d 當天收盤後判斷：0050 收盤 > n 日均線（還原或未還原，見 --ma；資料不足回 None）。"""
+    k = _ED.index(d) if d in MA_PX else None
     if k is None or k < n - 1:
         return None
-    w = [ADJ[x] for x in _ED[k - n + 1:k + 1]]
-    return ADJ[d] > sum(w) / n
+    w = [MA_PX[x] for x in _ED[k - n + 1:k + 1]]
+    return MA_PX[d] > sum(w) / n
 
 
 def simulate(label, S, snaps, cal, start=None, end=None):

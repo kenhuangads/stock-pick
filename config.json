@@ -11,7 +11,9 @@
     "exclude_notice": true,
     "require_daytrade_eligible": true,
     "min_chg_pct": 5,
-    "min_r_pct": 0
+    "min_r_pct": 0,
+    "exclude_inverse_etf": true,
+    "exclude_inverse_etf_adopted": "2026-12-15"
   },
   "max_picks": 8,
   "min_strategies_triggered": 2,
@@ -190,7 +192,14 @@
       "block_entries": false
     },
     "swing_tax": 0.003,
-    "history_days": 80
+    "history_days": 80,
+    "idle": {
+      "enabled": true,
+      "etf": "0050",
+      "ma_days": 120,
+      "etf_tax": 0.001,
+      "adopted": "2026-12-15"
+    }
   },
   "book_gate": {
     "enabled": true,

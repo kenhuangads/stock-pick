@@ -18,6 +18,7 @@
             第 10 日收盤時間出場（前 5 日只停損＝至少持有一週）
   成本　　：手續費 0.1425%×折數 ×2 ＋ 證交稅 0.3%（非當沖）
   規則隨單寫入：每筆訊號記錄當時的出場參數，復盤依單上欄位重放（與當沖模組同模式）
+  閒置資金：閘門沒開時，反彈單以外的資金停泊在 0050；0050 收盤跌破半年線（120 日均線）改現金、站回再買（idle_parking）
 
 資料流：
   data/swing/ledger.json  逐日壓力計／閘門／訊號（append-only；--rebuild 全量重建）
@@ -63,6 +64,8 @@ DEFAULT_CFG = {
     "breaker": {"enabled": True, "stop_ratio": 0.5, "block_entries": False},
     "swing_tax": 0.003,
     "history_days": 80,
+    # 閒置資金停泊（2026-12-15 採納）：預設關閉＝舊行為（閒置資金放現金）
+    "idle": {"enabled": False, "etf": "0050", "ma_days": 120, "etf_tax": 0.001},
 }
 SETUP_META = {
     "R1": {"name": "深跌後漲停", "desc": "收盤漲停（漲幅 ≥9.5%）且收盤離 60 日高 ≥20%"},
@@ -168,6 +171,140 @@ def gate_state(mkt5, ew, g):
     if mkt5 <= g["warn_mkt5_le"]:
         return "warn", None
     return "idle", None
+
+
+# ---------------------------------------------------------------- 閒置資金停泊
+def idle_parking(snaps, scfg, fees_cfg, positions, pending, closed):
+    """閒置資金停泊（2026-12-15 使用者採納；研究 docs/swing_idle_research_2026-12-15.md）。
+
+    閘門多數時間沒開（3 年只開 1.5% 的交易日），資金大多閒置。規則：反彈單以外的資金停泊在 0050；
+    0050 收盤 ≤ N 日均線（含當天、未還原收盤＝一般看盤軟體的半年線）就下一交易日開盤賣出改放現金，站回再買。
+    閘門開、有反彈單時，每筆從 0050 撥出總資金 position_pct%；反彈單出場後若仍在均線上就買回。
+    研究：3 年 +338%（只放現金 +75%）、2026-05～12 官方 +31.6%（+29.2%），最大回撤 −21%～−22%（現金 −5%～−20%）；
+    均線改用還原價結果相同（3 年 +345%、官方 +31.6%）。報酬來自承擔大盤漲跌，不是選股優勢。
+
+    回傳 state 的 idle 區塊：今天收盤的判斷（適用下一交易日）、下一交易日要做的動作、切換紀錄與停泊期間報酬。
+    切換執行價＝判斷日隔天開盤；報酬含手續費與 ETF 證交稅、不含配息。"""
+    ic = scfg.get("idle") or {}
+    if not ic.get("enabled"):
+        return None
+    code, n_ma = ic.get("etf", "0050"), int(ic.get("ma_days", 120))
+    n = len(snaps)
+    dates = [x["date"] for x in snaps]
+    c, o, name = [None] * n, [None] * n, None
+    for i, x in enumerate(snaps):
+        k = x["stocks"].get(code)
+        if k and k.get("c"):
+            c[i], o[i], name = k["c"], k.get("o"), k.get("n") or name
+    # 分割／合併（單日價格比超出 ±25%；台股漲跌幅 10%）→ 以當日比值回溯調整之前的價格，避免均線失真
+    prev = None
+    for i in range(n):
+        if c[i] is None:
+            continue
+        if prev is not None and not (0.75 <= c[i] / c[prev] <= 1.33):
+            f = c[i] / c[prev]
+            for j in range(i):
+                c[j] = c[j] * f if c[j] is not None else None
+                o[j] = o[j] * f if o[j] is not None else None
+        prev = i
+    ma = [None] * n
+    for i in range(n):
+        if c[i] is None:
+            continue
+        w = [(j, c[j]) for j in range(max(0, i - n_ma - 10), i + 1) if c[j] is not None][-n_ma:]
+        if len(w) == n_ma:
+            ma[i] = sum(v for _, v in w) / n_ma
+    st = [None if ma[i] is None else ("park" if c[i] > ma[i] else "cash") for i in range(n)]
+    last = n - 1
+    if st[last] is None:
+        return {"enabled": True, "etf": code, "etf_name": name, "ma_days": n_ma, "date": dates[last], "state": "na",
+                "close": c[last], "adopted": ic.get("adopted")}
+    adopted = ic.get("adopted") or "9999-99-99"
+    # 第一個「實盤」判斷日＝採納日前最後一個交易日（它的判斷適用採納日）；之前的切換為回算
+    live_from = max((i for i in range(n) if dates[i] < adopted), default=0)
+
+    fee = fees_cfg["fee_rate"] * fees_cfg["default_discount"]
+    tax = ic.get("etf_tax", 0.001)
+    switches, periods, cur = [], [], None
+    first = next(i for i in range(n) if st[i] is not None)
+    for i in range(first, n):
+        if st[i] is None:
+            continue
+        prev_st = next((st[j] for j in range(i - 1, first - 1, -1) if st[j] is not None), None)
+        if i > first and st[i] != prev_st:
+            switches.append({"date": dates[i], "to": st[i], "close": round(c[i], 2), "ma": round(ma[i], 2),
+                             "dist_pct": round((c[i] / ma[i] - 1) * 100, 2), "live": i >= live_from})
+        starts = st[i] == "park" and (i == first or st[i] != prev_st)
+        if starts:
+            cur = {"start": dates[i], "start_idx": i, "since_data_start": i == first}
+        elif cur and st[i] == "cash" and st[i] != prev_st:
+            cur["end"], cur["end_idx"] = dates[i], i
+            periods.append(cur)
+            cur = None
+    if cur:
+        periods.append(cur)
+
+    def exec_px(i):   # 判斷日 i 的動作在隔天開盤執行
+        return o[i + 1] if i + 1 < n and o[i + 1] else None
+
+    out_periods = []
+    for p in periods:
+        buy = exec_px(p["start_idx"])
+        if buy is None:   # 今天才站上：明天開盤才買
+            continue
+        if p.get("end_idx") is not None and exec_px(p["end_idx"]) is not None:
+            sell, done = exec_px(p["end_idx"]), True
+        else:
+            sell, done = c[last], False   # 停泊中（或今天剛跌破、明天才賣）：以最新收盤計
+        gross = sell / buy - 1
+        net = (1 - fee) * (sell / buy) * (1 - (fee + tax if done else 0)) - 1
+        out_periods.append({"start": p["start"], "buy_date": dates[p["start_idx"] + 1], "buy": round(buy, 2),
+                            "end": p.get("end"), "sell_date": dates[p["end_idx"] + 1] if done else None,
+                            "sell": round(sell, 2), "done": done, "since_data_start": p["since_data_start"],
+                            "days": (p["end_idx"] + 1 if done else last) - (p["start_idx"] + 1),
+                            "gross_pct": round(gross * 100, 2), "net_pct": round(net * 100, 2)})
+    comp = 1.0
+    for p in out_periods:
+        comp *= 1 + p["net_pct"] / 100
+    bh_from = first + 1 if first + 1 <= last and o[first + 1] else None
+    state, prev_state = st[last], next((st[j] for j in range(last - 1, first - 1, -1) if st[j] is not None), None)
+    changed = prev_state is not None and state != prev_state
+    since = next((sw["date"] for sw in reversed(switches)), dates[first])
+
+    # 下一交易日要做的事
+    pp = scfg["position_pct"]
+    exits_today = [r for r in closed if r.get("exit_date") == dates[last]]
+    lock_next = [r for r in positions if r.get("lock")]
+    actions = []
+    if state == "park" and (changed or last == live_from):
+        what = "0050 收盤站上半年線" if changed else f"開始採用閒置資金停泊（{adopted}）"
+        actions.append({"kind": "buy_all", "text": f"{what} → 開盤把閒置資金（總資金扣掉持倉中的反彈單）買進 {code}"
+                        + (f"；要買的 {len(pending)} 筆反彈單資金先預留" if pending else "")})
+    elif state == "cash" and changed:
+        actions.append({"kind": "sell_all", "text": f"{code} 收盤跌破半年線 → 開盤賣出全部停泊的 {code}，改放現金"})
+    elif state == "park":
+        if pending:
+            actions.append({"kind": "fund_entries", "text": f"開盤要買 {len(pending)} 筆反彈單：每筆資金（總資金 {pp}%）從 {code} 賣出撥用"})
+        if exits_today:
+            actions.append({"kind": "rebuy", "text": f"今天出場 {len(exits_today)} 筆反彈單：資金開盤買回 {code}"})
+        if lock_next:
+            actions.append({"kind": "rebuy", "text": f"{len(lock_next)} 筆跌停鎖死、開盤出場：出場後資金買回 {code}"})
+    if not actions:
+        actions.append({"kind": "hold", "text": f"維持：閒置資金續抱 {code}" if state == "park"
+                        else f"維持：閒置資金放現金（{code} 在半年線下）"})
+    return {
+        "enabled": True, "etf": code, "etf_name": name, "ma_days": n_ma, "adopted": ic.get("adopted"),
+        "date": dates[last], "close": round(c[last], 2), "ma": round(ma[last], 2),
+        "dist_pct": round((c[last] / ma[last] - 1) * 100, 2), "state": state, "prev_state": prev_state,
+        "changed": changed, "since": since, "actions": actions,
+        "position_pct": pp, "fee_pct": round(fee * 100, 4), "tax_pct": round(tax * 100, 3),
+        "switches": switches[::-1], "periods": out_periods[::-1],
+        "record": {"from": dates[first], "n_switches": len(switches),
+                   "park_days": sum(p["days"] for p in out_periods),
+                   "park_ret_pct": round((comp - 1) * 100, 2),
+                   "bh_from": dates[bh_from] if bh_from else None,
+                   "bh_ret_pct": round((c[last] / o[bh_from] - 1) * 100, 2) if bh_from else None},
+    }
 
 
 # ---------------------------------------------------------------- 訊號
@@ -614,6 +751,7 @@ def process(cfg, snaps, days, allow_new=True):
         "summary": {**stats(closed), "by_tier": by_tier(closed), "n_events": len(ev_out), "n_gate_days": len(gate_days),
                     "n_taken": len(taken), "n_unfilled": len(unf), "n_open": len(positions), "peak_open": peak_open,
                     "peak_open_date": dates[peak_i] if peak_i is not None else None, "peak_open_cap": peak_cap},
+        "idle": idle_parking(snaps, scfg, fees_cfg, positions, pending, closed),
         "rules": {"gate": scfg["gate"], "exit": scfg["exit"], "max_positions": scfg["max_positions"],
                   "t2_max_positions": max(scfg["max_positions"], scfg["t2_max_positions"]),
                   "position_pct": scfg["position_pct"], "lots": lots, "setups": SETUP_META,
@@ -639,6 +777,11 @@ def run_swing(cfg, snaps, rebuild=False):
           f"今日訊號 {len(state['today']['signals'])}（取 {sum(1 for s in state['today']['signals'] if s.get('taken'))}）、"
           f"持倉 {sm['n_open']}、事件 {sm['n_events']}、已平倉 {sm.get('n_closed', 0)} 筆"
           + (f"（勝率 {sm['win_rate']}%、達標 {sm['hit_rate']}%、單筆均 {sm['mean_ret_pct']:+.2f}%）" if sm.get("n_closed") else ""))
+    idle = state.get("idle")
+    if idle and idle.get("state") in ("park", "cash"):
+        print(f"[swing] 閒置資金：{'停泊 ' + idle['etf'] if idle['state'] == 'park' else '現金'}"
+              f"（{idle['etf']} 收盤 {idle['close']}、{idle['ma_days']} 日線 {idle['ma']}、{idle['dist_pct']:+.2f}%）"
+              + "；" + "／".join(a["text"] for a in idle["actions"]))
     return state
 
 

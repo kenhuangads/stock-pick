@@ -8,7 +8,12 @@
 待樣本數足夠且期望值轉正，optimize.py 會自動賦予權重、正式納入計分。
 之後要實驗新想法，只需在 STRATEGIES 加一條 candidate 定義即可。
 """
+import re
+
 from indicators import breakeven_ticks, price_from_shifts
+
+# 反向 ETF（00 開頭、R 結尾，如 00632R 台灣50反1、00673R 原油反1）
+INVERSE_ETF_RE = re.compile(r"^00\d+R$")
 
 # 策略定義：id / 名稱 / 說明 / 判斷函式 / 初始權重
 STRATEGIES = [
@@ -217,6 +222,11 @@ def passes_base_filters(m, cfg, side="long"):
     if f.get("exclude_notice", True) and m["flags"]["notice"]:
         return False
     if f.get("require_daytrade_eligible", True) and m["flags"]["dt_ok"] is False:
+        return False
+    if f.get("exclude_inverse_etf") and INVERSE_ETF_RE.match(m["code"]):
+        # 反向 ETF 做多＝放空大盤、做空＝做多大盤（原油反1 則與台股無關），和系統自己的多空判斷相反——
+        # 例：2026-12-14 隔夜翻多日把 00632R 列進做多名單。2026-12-15 使用者決定排除（docs/daytrade_etf_review_2026-12-15.md）；
+        # 過去 173 日只影響 7 次上榜、模擬成交 1 筆，屬一致性修正。槓桿（L）與其他 ETF 方向和大盤一致，照常納入。
         return False
     if side == "short" and m["flags"].get("dt_sell_first_suspended"):
         # 做空＝現股當沖先賣後買；暫停先賣後買的股票只能先買後賣（做多），不可放空
