@@ -35,13 +35,18 @@
 <main>
   <!-- ===== 今日選股 ===== -->
   <section class="panel active" id="panel-picks">
-    <div class="notice" id="picksInfo"></div>
-    <div id="picksList" class="cards"></div>
-    <details class="explain">
-      <summary>📖 本工具使用的選股指標說明（點開查看）</summary>
-      <div id="strategyExplain"></div>
-      <p class="muted small">綜合分數 = 各觸發策略的權重加總；權重每日依復盤績效汰弱留強自動調整（見「策略績效」頁）。
-      建議價位由 CDP 逆勢系統計算：買進掛 NL（近低值）、停利 NH（近高值）、停損 AL（最低值）、AH（最高值）為順勢突破加碼參考。</p>
+    <div id="openingBox"></div>
+    <details class="explain legacy" id="legacyPicks">
+      <summary>🗄 舊版名單（寬度判方向＋CDP 掛單）——只作虛擬對照，不建議執行</summary>
+      <div class="notice small">2026-12-22 的 15 年研究發現它的多空判斷和台股當沖的結構相反（隔夜大漲就做多，偏偏那天開盤後跌最多），實際執行 179 天累計虧損，因此改由上方的「開盤書」取代。名單照常產生、復盤照常累積，只用來對照。</div>
+      <div class="notice" id="picksInfo"></div>
+      <div id="picksList" class="cards"></div>
+      <details class="explain">
+        <summary>📖 本工具使用的選股指標說明（點開查看）</summary>
+        <div id="strategyExplain"></div>
+        <p class="muted small">綜合分數 = 各觸發策略的權重加總；權重每日依復盤績效汰弱留強自動調整（見「策略績效」頁）。
+        建議價位由 CDP 逆勢系統計算：買進掛 NL（近低值）、停利 NH（近高值）、停損 AL（最低值）、AH（最高值）為順勢突破加碼參考。</p>
+      </details>
     </details>
   </section>
 
@@ -87,6 +92,9 @@
 
   <!-- ===== 每日復盤 ===== -->
   <section class="panel" id="panel-review">
+    <div id="openReview"></div>
+    <details class="explain legacy" id="legacyReview">
+      <summary>🗄 舊版系統復盤（虛擬對照）</summary>
     <div class="stat-row" id="reviewStats"></div>
     <div class="chart-card"><canvas id="pnlChart"></canvas></div>
     <div id="exitDist" class="dist-card"></div>
@@ -102,10 +110,12 @@
       <div id="priceModelLog" class="muted small"></div>
     </div>
     <div id="reviewList"></div>
+    </details>
   </section>
 
   <!-- ===== 策略績效 ===== -->
   <section class="panel" id="panel-strategy">
+    <div class="notice small">🗄 這一頁是<b>舊版系統</b>的策略權重，目前只作虛擬對照。當沖主名單已改用「今日選股」的開盤書。</div>
     <div class="notice" id="stratInfo"></div>
     <div class="chart-card"><canvas id="stratChart"></canvas></div>
     <div id="stratList" class="cards"></div>
@@ -120,7 +130,8 @@
     <nav class="sec-nav" id="swingNav" aria-label="波段頁快速跳轉">
       <button type="button" data-target="swingGauge">🌡 閘門</button>
       <button type="button" data-target="swingToday">🟢 今日<span class="cnt" id="navTodayCnt"></span></button>
-      <button type="button" data-target="swingIdle">🅿️ 閒置資金</button>
+      <button type="button" data-target="swingRevenue">📈 營收組合</button>
+      <button type="button" data-target="swingIdle">🅿️ 停泊</button>
       <button type="button" data-target="swingPositions">📌 持倉<span class="cnt" id="navPosCnt"></span></button>
       <button type="button" data-target="swingEventsSec">📚 事件績效</button>
       <button type="button" data-target="swingRules">📖 規則</button>
@@ -128,6 +139,7 @@
     <div class="stat-row" id="swingGauge"></div>
     <div class="chart-card"><canvas id="swingChart"></canvas></div>
     <div id="swingToday"></div>
+    <div id="swingRevenue"></div>
     <div id="swingIdle"></div>
     <div id="swingPositions"></div>
     <div class="sec-head" id="swingEventsSec">

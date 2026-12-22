@@ -30,7 +30,7 @@ function sideNet(side, fill, exit, lots) {
 }
 
 /* ---------- 資料載入 ---------- */
-let DB = { picks: null, market: null, reviews: null, strategies: null, priceModel: null, config: null, swing: null };
+let DB = { picks: null, market: null, reviews: null, strategies: null, priceModel: null, config: null, swing: null, opening: null, openingReviews: null, revenue: null };
 let stratMeta = {}; // id -> {name, desc, candidate}
 
 async function loadJSON(path) {
@@ -50,16 +50,20 @@ async function boot() {
     const priceModel = await loadJSON("data/latest/price_model.json").catch(() => null); // 舊部署可能還沒有
     const config = await loadJSON("data/latest/config_snapshot.json").catch(() => null);   // 風控預設值
     const swing = await loadJSON("data/swing/state.json").catch(() => null);               // 波段模組（崩跌反彈）
-    DB = { picks, market, reviews, strategies, priceModel, config, swing };
+    const opening = await loadJSON("data/opening/latest.json").catch(() => null);          // 開盤書（當沖主名單）
+    const revenue = await loadJSON("data/swing/revenue.json").catch(() => null);           // 月營收動能組合（波段底倉）
+    DB = { picks, market, reviews, strategies, priceModel, config, swing, opening, revenue, openingReviews: null };
     (market.strategies || []).forEach((s) => (stratMeta[s.id] = s));
     Object.entries(strategies.meta || {}).forEach(([id, m]) => (stratMeta[id] = { id, ...m }));
     $("#dataDate").textContent = `資料日：${market.date} · 更新：${(market.updated_at || "").slice(0, 16).replace("T", " ")}`;
+    renderOpening();
     renderPicks();
     initCustomForm();
     renderReview();
     renderPriceModel();
     renderStrategies();
     renderSwing();
+    if (opening) loadJSON("data/opening/reviews.json").then((r) => { DB.openingReviews = r; renderOpeningReview(); }).catch(() => null);   // 檔案較大，首屏後再載
   } catch (e) {
     $("#dataDate").textContent = "資料載入失敗";
     $("#picksInfo").innerHTML = `⚠️ 尚無資料或載入失敗（${e.message}）。首次部署請先執行資料回補 Workflow。`;
@@ -72,6 +76,12 @@ function chartWhenVisible(tab, draw) {
   if (document.querySelector(`#panel-${tab}`).classList.contains("active")) draw();
   else pendingCharts[tab] = draw;
 }
+let legacyDraw = null;   // 舊版復盤圖表收在 <details> 裡，展開時才有尺寸可畫
+function chartWhenLegacyOpen(draw) {
+  legacyDraw = draw;
+  if ($("#legacyReview").open && $("#panel-review").classList.contains("active")) draw();
+}
+$("#legacyReview").addEventListener("toggle", () => { if ($("#legacyReview").open && legacyDraw) legacyDraw(); });
 document.querySelectorAll(".tab").forEach((btn) =>
   btn.addEventListener("click", () => {
     document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b === btn));
@@ -677,7 +687,7 @@ function renderReview() {
 
   const css = getComputedStyle(document.documentElement);
   const cUp = css.getPropertyValue("--up").trim(), cDown = css.getPropertyValue("--down").trim();
-  chartWhenVisible("review", () => {
+  chartWhenLegacyOpen(() => {
   if (pnlChart) pnlChart.destroy();
   pnlChart = new Chart($("#pnlChart"), {
     data: {
@@ -982,8 +992,8 @@ const SWING_REASON = {
   limitup: "⛔ 開盤漲停買不到", nobar: "⛔ 無交易", open: "📌 持有中", pending: "🕘 待隔日開盤進場",
 };
 const TIER_TIP = {
-  T1: "T1＝深跌日進場：等權 5 日跌幅達門檻、當日沒有反彈確認（3 年回測勝率約 47%）",
-  T2: "T2＝反彈確認日進場：深跌後當日等權反彈 ≥ +3%（3 年回測勝率約 96%）",
+  T1: "T1＝深跌日進場：等權 5 日跌幅達門檻、當日沒有反彈確認（2012～2026 重放平均僅 +2.5%，2026-12-23 起停用）",
+  T2: "T2＝反彈確認日進場：深跌後當日等權反彈 ≥ +3%（2012～2026 重放、只做深跌後漲停：平均 +13%、勝率 72%、9/9 次事件為正）",
 };
 const tierBadge = (t) => (t ? `<span class="badge ${t === "T2" ? "t2" : "t1"}" title="${TIER_TIP[t] || ""}">${t}</span>` : "");
 function tierSplitHtml(bt) {
@@ -1235,7 +1245,7 @@ function swingStatCards(st, extra = "") {
 function swingIdleHtml(I) {
   // 閒置資金停泊（2026-12-15 採納）：閘門沒開時，反彈單以外的資金放 0050；0050 收盤跌破半年線改現金、站回再買
   if (!I) return "";
-  const head = `<h3 class="swing-h3">🅿️ 閒置資金（閘門沒開時放哪裡）</h3>`;
+  const head = `<h3 class="swing-h3">🅿️ 0050／現金停泊（波段資金的 ${I.share_pct ?? 100}%）</h3>`;
   if (I.state !== "park" && I.state !== "cash") return head + `<div class="notice small">${I.etf} 資料未滿 ${I.ma_days} 日，暫時無法判斷半年線，閒置資金先放現金。</div>`;
   const park = I.state === "park", R = I.record || {};
   const d5 = (s) => (s ? s.slice(5).replace("-", "/") : "–");
@@ -1243,7 +1253,7 @@ function swingIdleHtml(I) {
     : I.since === R.from ? `${d5(I.since)} 起（可計算起點）` : `${d5(I.since)} 收盤${park ? "站上" : "跌破"}後至今`;
   const pct2 = (v) => `${Number(v).toFixed(2)}%`;
   const stats = `<div class="stat-row">
-    <div class="stat${park ? " gauge-open" : ""}"><div class="lb">閒置資金（${d5(I.date)} 收盤判斷）</div><div class="v">${park ? `🅿️ 停泊 ${I.etf}` : "💵 放現金"}</div><div class="note">${since}</div></div>
+    <div class="stat${park ? " gauge-open" : ""}"><div class="lb">現在放哪裡（${d5(I.date)} 收盤判斷）</div><div class="v">${park ? `🅿️ 停泊 ${I.etf}` : "💵 放現金"}</div><div class="note">${since}</div></div>
     <div class="stat"><div class="lb">${I.etf} 收盤／半年線</div><div class="v">${fmt2(I.close)} <span class="px-sub">／ ${fmt2(I.ma)}</span></div><div class="note">半年線＝${I.ma_days} 日均線（未還原收盤，同一般看盤軟體）</div></div>
     <div class="stat"><div class="lb">距半年線</div><div class="v ${signCls(I.dist_pct)}">${pctTxt(I.dist_pct)}</div><div class="note">${park ? "收盤跌破就改放現金" : "收盤站上就買回 " + I.etf}</div></div>
     <div class="stat"><div class="lb">停泊期間 ${I.etf} 報酬（${I.adopted ? d5(I.adopted) + " 前為回算" : "回算"}）</div><div class="v ${signCls(R.park_ret_pct)}">${pctTxt(R.park_ret_pct, 1)}</div><div class="note">${R.bh_from ? `同期一直抱 ${I.etf}：<span class="${signCls(R.bh_ret_pct)}">${pctTxt(R.bh_ret_pct, 1)}</span><br>` : ""}${d5(R.bh_from || R.from)} 起・切換 ${R.n_switches} 次</div></div>
@@ -1304,7 +1314,7 @@ function renderSwing() {
         labels: H.map((h) => h.date.slice(5)),
         datasets: [
           { label: "等權 5 日報酬 %", data: H.map((h) => h.mkt5), borderColor: "#4da3ff", backgroundColor: "rgba(77,163,255,.15)", fill: true, tension: .25, pointRadius: H.map((h) => (h.state === "open" ? 4 : 0)), pointBackgroundColor: "#2ecc71" },
-          { label: `T1 門檻 ${G.mkt5_le}%`, data: H.map(() => G.mkt5_le), borderColor: "rgba(255,93,82,.8)", borderDash: [6, 4], pointRadius: 0, borderWidth: 1 },
+          { label: G.t1_enabled === false ? `T2 門檻 ${G.mkt5_le_rebound}%（且當日 ≥ +${G.rebound_day_ge}%）` : `T1 門檻 ${G.mkt5_le}%`, data: H.map(() => (G.t1_enabled === false ? G.mkt5_le_rebound : G.mkt5_le)), borderColor: "rgba(255,93,82,.8)", borderDash: [6, 4], pointRadius: 0, borderWidth: 1 },
           { label: `預警 ${G.warn_mkt5_le}%`, data: H.map(() => G.warn_mkt5_le), borderColor: "rgba(245,192,78,.8)", borderDash: [4, 4], pointRadius: 0, borderWidth: 1 },
         ],
       },
@@ -1318,7 +1328,9 @@ function renderSwing() {
   const takenN = T.signals.filter((s) => s.taken).length;
   const t1Note = G.t1_enabled === false ? "（T1 已關閉，只在反彈確認日出單）"
     : (G.t1_setups?.length || G.t1_max_new) ? `（T1 日限制：${G.t1_setups?.length ? `只出 ${G.t1_setups.join("/")}` : ""}${G.t1_setups?.length && G.t1_max_new ? "、" : ""}${G.t1_max_new ? `新進場最多 ${G.t1_max_new} 檔` : ""}——3 年 A/B：T1 日單勝率 43%、T2 日 94%，容量要留給反彈確認日）` : "";
-  const gateRule = `閘門規則：等權 5 日報酬 ≤ ${G.mkt5_le}%（T1 深跌），或 ≤ ${G.mkt5_le_rebound}% 且當日 ≥ +${G.rebound_day_ge}%（T2 反彈確認）${t1Note}。`;
+  const gateRule = G.t1_enabled === false
+    ? `閘門規則：等權 5 日報酬 ≤ ${G.mkt5_le_rebound}% 且當日 ≥ +${G.rebound_day_ge}%（反彈確認日）${G.t2_setups?.length ? `，只買「${G.t2_setups.map((k) => (R.setups[k] || {}).name || k).join("／")}」` : ""}。`
+    : `閘門規則：等權 5 日報酬 ≤ ${G.mkt5_le}%（T1 深跌），或 ≤ ${G.mkt5_le_rebound}% 且當日 ≥ +${G.rebound_day_ge}%（T2 反彈確認）${t1Note}。`;
   if (T.state === "open") {
     todayBox.innerHTML = `<div class="notice">🟢 <b>${T.date} 閘門開啟（${T.tier === "T2" ? "T2 反彈確認日" : "T1 深跌"}）</b>：以下為<b>隔日開盤市價買進</b>的波段建議單，
       共 ${T.signals.length} 檔，依<b>綜合分</b>（離 60 日高深度／低量比／成交值，同日分位數加權）排序，取前 ${takenN} 檔（槽位上限 ${g.cap_today}${T.tier === "T2" && g.cap_today > g.max_positions ? `，反彈確認日由 ${g.max_positions} 擴大` : ""}${T.tier === "T1" && T.t1_cap ? `；T1 日新進場上限 ${T.t1_cap} 檔` : ""}，已用 ${g.open_positions}），其餘候補。
@@ -1329,10 +1341,11 @@ function renderSwing() {
   } else {
     const warn = T.state === "warn" ? `🟡 <b>預警</b>：等權 5 日已跌 ${pctTxt(g.mkt5)}，接近閘門。` : "";
     const idleTxt = sw.idle && (sw.idle.state === "park" || sw.idle.state === "cash")
-      ? `<br>🅿️ 閒置資金：<b>${sw.idle.state === "park" ? `停泊 ${sw.idle.etf}` : "放現金"}</b>（${sw.idle.etf} ${sw.idle.state === "park" ? "在" : "跌破"}半年線${sw.idle.changed ? "，今天剛切換" : ""}；見下方）` : "";
+      ? `<br>🅿️ 停泊部分：<b>${sw.idle.state === "park" ? `停泊 ${sw.idle.etf}` : "放現金"}</b>（${sw.idle.etf} ${sw.idle.state === "park" ? "在" : "跌破"}半年線${sw.idle.changed ? "，今天剛切換" : ""}；見下方）` : "";
     todayBox.innerHTML = `<div class="notice">${warn || "⚪ <b>待命</b>：閘門未開啟，今日沒有波段建議單。"}
-      模組只在市場急跌後的反彈日產單（3 年實證平時所有型態皆無正期望）。${idleTxt}<br><span class="small">${gateRule}</span></div>`;
+      反彈單只在市場急跌後的反彈日出（平均一年約一次）。平時資金一半放月營收動能組合、一半停泊 0050 或現金。${idleTxt}<br><span class="small">${gateRule}</span></div>`;
   }
+  $("#swingRevenue").innerHTML = swingRevenueHtml(DB.revenue);
   $("#swingIdle").innerHTML = swingIdleHtml(sw.idle);
 
   // 持倉
@@ -1367,23 +1380,187 @@ function renderSwing() {
   }).join("") : `<div class="empty">尚無事件（資料期間內市場未出現急跌）。</div>`;
 
   explain.innerHTML = `
-    <div class="s-item"><b>為什麼平時沒有建議單？</b><p>3 年全市場日K事件研究：市場 5 日報酬 ≥0 時，追漲停、突破 60／120 日新高、急跌反彈的 10 日期望值都是負的；
-      優勢幾乎全在市場急跌後的反彈日（閘門內「深跌後漲停」勝率 95%、單筆均 +13%、+15% 達標 62%，2024／2025／2026 每年皆正）。</p></div>
-    <div class="s-item"><b>閘門</b><p>流動股（20 日均成交值 ≥5,000 萬、股價 10～1,000）等權日報酬近 5 日累計 ≤ ${G.mkt5_le}%（T1 深跌），或 ≤ ${G.mkt5_le_rebound}% 且當日 ≥ +${G.rebound_day_ge}%（T2 反彈確認）。
-      <b>T1 與 T2 不對等</b>：3 年引擎 A/B（4 次事件、槽位實際取用）T2 日的單 +17%／勝率 94%／回撤 −0.7%，T1 日的單 +2.6%／勝率 43% 且佔走槽位，反彈確認日只剩 1～2 槽——
-      故 T1 日${G.t1_setups?.length ? `只出 ${G.t1_setups.join("/")}` : "不限型態"}${G.t1_max_new ? `、新進場最多 ${G.t1_max_new} 檔` : ""}（三年 +51%→+55%、回撤 −10.7%→−5.3%）。${G.t1_threshold_adopted ? `<b>${G.t1_threshold_adopted} 起 T1 門檻改為 ${G.mkt5_le}%</b>（原 −8%）：11/4 T1 日 3 檔全停損、兩檔跳空跌停後複審——開 T1 在 5 個事件中只 1 次明顯有利，門檻 −13% 只在投降段（如 2025-04 關稅崩跌）出 T1 單，3 年權益 +82%→+89%、回撤 −3.8%→−1.7%；樣本少，列觀察項。` : ""}${G.t1_enabled === false ? "目前 T1 已關閉：只在反彈確認日出單（三年 +61.6%／回撤 −0.7%，但會錯過沒有大反彈日的事件，如 2026-03-09）。" : "若改 `swing.gate.t1_enabled=false` 只留反彈確認日：三年 +61.6%／回撤 −0.7%，代價是錯過沒有大反彈日的事件（如 2026-03-09）。"}</p></div>
+    <div class="s-item"><b>波段資金怎麼分</b><p>平時：一半放<b>月營收動能組合</b>（每月換股）、一半停泊 0050（跌破半年線改現金）。崩跌後出現反彈確認日時，每筆反彈單撥出總資金 ${R.position_pct}%（先用停泊那一半，不夠再賣營收組合名次最後的）。
+      2013～2026 重放（11 種換股日取中位數、含成本）：年化 +33%、最大回撤 −31%、夏普 1.55；改版前（只有反彈單＋0050 半年線）是 +24%、−22%、1.31。</p></div>
+    <div class="s-item"><b>反彈單的閘門</b><p>流動股（20 日均成交值 ≥5,000 萬、股價 10～1,000）等權日報酬近 5 日累計 ≤ ${G.mkt5_le_rebound}%，且當日 ≥ +${G.rebound_day_ge}%（反彈確認日）。
+      2012～2026 年有 9 次這樣的事件（2015-08、2020-03、2021-05、2022-06、2022-10、2024-08、2025-04、2026-07、2026-11），只買「深跌後漲停」每次事件合計都賺、單筆均 +13%、勝率 72%。
+      ${G.t1_enabled === false ? `<b>深跌日（T1）進場自 ${G.t1_off_adopted || "2026-12-23"} 起停用</b>：2012～2026 重放 40 筆平均只有 +2.5%，還佔走反彈日的名額；停用後每筆平均從 +9.5% 升到 +13.1%。` : `T1 日${G.t1_setups?.length ? `只出 ${G.t1_setups.join("/")}` : "不限型態"}${G.t1_max_new ? `、新進場最多 ${G.t1_max_new} 檔` : ""}。`}
+      （<a href="https://github.com/kenhuangads/stock-pick/blob/main/docs/structure_research_2026-12-22.md" target="_blank" rel="noopener">研究</a>）</p></div>
     <div class="s-item"><b>型態與排序</b><p>${Object.values(R.setups).map((s) => `${s.name}：${s.desc}`).join("；")}。同股同日兩者皆符合以前者計。<b>排序＝綜合分</b>：同日分位數加權「離 60 日高深度（被殺最深的先反彈，ρ +0.38）／量比低（量能失控的反彈日反而弱，ρ −0.17）／20 日均成交值大（閘門內 ρ +0.25）」；
       法人買賣超經檢驗無排序力（ρ ≈ 0）、20 日報酬與深度重疊、融資增減偏噪音，皆不採用。日內排序力本就有限（ρ 0.1～0.2）——閘門對不對遠比挑哪幾檔重要。
       排除處置股、ETF、持倉中或 ${R.dedup_days} 日內剛交易過的股票。</p></div>
     <div class="s-item"><b>進出場與模擬</b><p>隔日開盤市價進場，開盤即漲停視為買不到；${swingExitText(EX)}${EX.lock_trail_pct ? ` <span class="muted">2026-11-05 採納：原「第 5 日起 +15% 停利」的第 5 日限制來自需求而非實證；改成地板後移停在 3 年引擎重放 4 事件中 3 事件改善、官方與實際 64 筆反事實皆優（<a href="https://github.com/kenhuangads/stock-pick/blob/main/docs/swing_exit_research_2026-11-05.md" target="_blank" rel="noopener">研究</a>）。</span>` : ""}${EX.floor_decay_pp ? ` <span class="muted">2026-12-11 採納地板遞減：漲 20% 以上卻差幾點沒碰到地板、到第 10 日又吐回的單（如 7711、3450）改在降低後的地板賣出或鎖利；3 年 3/3 事件、2026 官方 2/2 事件、實際 87 筆反事實皆改善，停損寬度／持有天數／跳空濾網等其他改法跨事件不一致不採用（<a href="https://github.com/kenhuangads/stock-pick/blob/main/docs/swing_exit_research_2026-11-05.md#地板遞減" target="_blank" rel="noopener">研究</a>）。</span>` : ""}
       日K悲觀順序（同日先停損）。成本：手續費 ×2 ＋ 證交稅 0.3%（非當沖）。最多 ${R.max_positions} 檔、每檔權益 ${R.position_pct}%（${R.max_positions} 檔滿倉＝${R.max_positions * R.position_pct}%，可於 \`swing.position_pct\` 調整）${R.t2_max_positions > R.max_positions ? `；反彈確認日（T2）槽位可擴大到 ${R.t2_max_positions} 檔，需預留這部分資金` : ""}。</p></div>
-    ${sw.idle?.enabled ? `<div class="s-item"><b>閒置資金停泊（${sw.idle.adopted || ""} 起）</b><p>閘門 3 年只開 1.5% 的交易日（事件間隔最長約 15 個月），資金大多閒置。規則：反彈單以外的資金停泊在 ${sw.idle.etf}；${sw.idle.etf} 收盤跌破半年線（${sw.idle.ma_days} 日均線）就下一交易日開盤賣出改放現金，站回再買；閘門開時每筆反彈單從 ${sw.idle.etf} 撥出總資金 ${sw.idle.position_pct}%，出場後若仍在半年線上就買回。
+    ${sw.idle?.enabled ? `<div class="s-item"><b>0050 停泊（${sw.idle.adopted || ""} 起；2026-12-23 起占一半）</b><p>規則：停泊部分放 ${sw.idle.etf}；${sw.idle.etf} 收盤跌破半年線（${sw.idle.ma_days} 日均線）就下一交易日開盤賣出改放現金，站回再買；閘門開時每筆反彈單從 ${sw.idle.etf} 撥出總資金 ${sw.idle.position_pct}%，出場後若仍在半年線上就買回。
       研究（逐日模擬、訊號隔天才換）：3 年 +338%（只放現金 +75%、0050 一直抱 +241%）、2026-05～12 官方 +31.6%（只放現金 +29.2%、0050 一直抱 −10%），最大回撤 −21%～−22%（只放現金 −5%～−20%）。
       <b>多出來的報酬來自承擔大盤漲跌，不是選股優勢</b>；3 年樣本是強多頭，盤整或緩跌時半年線會來回切換、被巴。季線（60 日）對換倉時機太敏感，不採用。
       同時檢驗過的「放寬閘門」（35 組參數）與「法人連買」皆無效（<a href="https://github.com/kenhuangads/stock-pick/blob/main/docs/swing_idle_research_2026-12-15.md" target="_blank" rel="noopener">研究</a>）。</p></div>` : ""}
-    <div class="s-item"><b>限制</b><p>樣本只有 4 次 V 型反彈（2024-08、2025-04、2026-03、2026-07），沒有長空頭；反彈日隔天部分股票鎖漲停買不到，實際容量比表格小。
+    <div class="s-item"><b>限制</b><p>2012～2026 年也只有 9 次反彈事件；反彈後可能二次探底（2026-11-09 進場的單全部停損）。反彈日隔天部分股票鎖漲停買不到，實際容量比表格小。長期資料只含目前仍上市櫃的公司，績效會略為高估。
       完整研究：<a href="https://github.com/kenhuangads/stock-pick/blob/main/docs/swing_research.md" target="_blank" rel="noopener">docs/swing_research.md</a>。</p></div>`;
 }
+
+/* ---------- 開盤書（當沖主名單，2026-12-22 採納） ---------- */
+// 研究依據 docs/structure_research_2026-12-22.md：高波動流動股「開盤→收盤」2012～2026 每年都是負的 → 放空為主；
+// 只有隔夜美股大跌的恐慌開盤才做多。進場＝開盤價、出場＝停損或收盤，沒有盤中判斷。
+const OPEN_MODE = {
+  short: ["🔻", "今天做：開盤放空", "收盤前回補"], long: ["🔺", "今天做：恐慌開盤做多", "收盤前賣出"],
+  none: ["⏸", "今天不做當沖", "隔夜美股跌 2～3%，兩邊都沒有優勢"], pending: ["🌙", "方向待定", "清晨 05:10 起，美股收盤後確定"],
+};
+const pct1 = (v) => (v == null ? "–" : `${v > 0 ? "+" : ""}${Number(v).toFixed(1)}%`);
+let openView = null;   // 使用者切換查看的名單（short/long）
+function openWorst(p, lots) {
+  // 觸停損時的最壞虧損（依使用者折數與張數）
+  return -sideNet(p.side, p.close, p.ref_stop, lots).net;
+}
+function openRowsHtml(list) {
+  const rows = list.map((p) => {
+    const why = p.side === "short"
+      ? `昨日盤中 ${pct1(p.o2c1_pct)}・近 20 日隔夜均 ${pct1(p.on20_pct)}・量比 ${p.volr ?? "–"}`
+      : `昨日 ${pct1(p.chg_pct)}・量比 ${p.volr ?? "–"}`;
+    const band = p.side === "short" ? `<b>${fmt2(p.open_min)}</b> ～ <b>${fmt2(p.open_max)}</b>` : `≤ <b>${fmt2(p.open_max)}</b>`;
+    return `<tr>
+      <td class="lf sticky-col" data-v="${p.rank}"><span class="rank">${p.rank}</span> <b>${p.code}</b> ${p.name}<div class="plan muted">${p.market === "tpex" ? "上櫃" : "上市"}・昨收 ${fmt2(p.close)}（${pct1(p.chg_pct)}）</div></td>
+      <td data-v="${p.open_max}">${band}<div class="plan muted show-sm">平盤開出停損 ${fmt2(p.ref_stop)}</div></td>
+      <td data-v="${p.ref_stop}" class="hide-sm ${p.side === "short" ? "up" : "down"}"><b>${fmt2(p.ref_stop)}</b></td>
+      <td data-v="${openWorst(p, settings.lots)}">−${fmt(openWorst(p, settings.lots))}</td>
+      <td class="lf muted small" data-v="${p.score}">${why}</td></tr>`;
+  }).join("");
+  const S = list[0]?.side === "long" ? "買" : "放空";
+  return `<div class="tbl-wrap"><table class="trades sortable open-table"><thead><tr><th class="lf sticky-col" data-sort="num" data-first="asc">名次／股票</th>
+    <th data-sort="num">可${S}的開盤價</th><th class="hide-sm" data-sort="num">停損（開在平盤時）</th><th data-sort="num">${settings.lots} 張停損約</th><th class="lf" data-sort="num">入選依據</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function renderOpening() {
+  const o = DB.opening, box = $("#openingBox");
+  if (!o) { box.innerHTML = ""; $("#legacyPicks").open = true; $("#legacyReview").open = true; return; }
+  const R = o.rules, decided = o.mode === "short" || o.mode === "long";
+  const side = openView || (decided ? o.mode : "short"), list = o[side] || [], isS = side === "short";
+  const [ico, title, sub] = OPEN_MODE[o.mode] || OPEN_MODE.pending;
+  const rk = riskParams(), top = list.slice(0, R.max_exec), worst = top.reduce((s, p) => s + openWorst(p, settings.lots), 0);
+  let bud = rk.daily_loss_limit, fit = 0;
+  top.forEach((p) => { const w = openWorst(p, settings.lots); if (w <= bud) { bud -= w; fit++; } });
+  const onTxt = o.w != null
+    ? `隔夜美股加權 <b class="${signCls(o.w)}">${pctTxt(o.w)}</b>${o.overnight?.holiday ? "（美股休市，視為 0）" : `（費半 ${o.overnight?.sox ?? "–"}%）`}${o.dawn_at ? `・${o.dawn_at.slice(5, 16).replace("T", " ")} 確定` : ""}`
+    : `美股收盤前還不知道方向。過去 11 年約九成的日子是放空。`;
+  const late = o.dawn_late ? `<div class="risk-line warn">⚠️ 這次方向在開盤後才更新（排程延遲），請不要拿來回推早上的決策。</div>` : "";
+  const rule = `<table class="mini-rule"><tr class="${o.mode === "short" ? "on" : ""}"><td>隔夜 &gt; ${R.short_overnight_gt}%</td><td>🔻 放空前 ${R.max_exec} 檔</td></tr>
+    <tr class="${o.mode === "none" ? "on" : ""}"><td>${R.long_overnight_le}% ～ ${R.short_overnight_gt}%</td><td>⏸ 不做</td></tr>
+    <tr class="${o.mode === "long" ? "on" : ""}"><td>隔夜 ≤ ${R.long_overnight_le}%</td><td>🔺 做多前 ${R.max_exec} 檔</td></tr></table>`;
+  const steps = isS
+    ? [`08:55 看試撮價，09:00 看開盤價：只做開在<b>「可放空的開盤價」區間內</b>的股票（昨收～昨收 +${R.gap_hi_pct}%）。`,
+       `依名次由上往下，前 <b>${R.max_exec} 檔</b>符合的開盤就放空（現股當沖先賣）；不符合的跳過，由下一名遞補。`,
+       `成交後馬上掛停損：<b>成交價 ×${(1 + R.stop_pct / 100).toFixed(2)}</b>。不設停利。`,
+       `沒停損的，<b>13:25 掛漲停價回補</b>（收盤集合競價）。當沖空單一定要當天補回。`]
+    : [`09:00 開盤依名次買進前 <b>${R.max_exec} 檔</b>（開盤漲停的跳過）。`, `成交後馬上掛停損：<b>成交價 ×${(1 - R.stop_pct / 100).toFixed(2)}</b>。不設停利。`,
+       `沒停損的，<b>13:25 掛跌停價賣出</b>（收盤集合競價）。`];
+  const st = o.stats || {}, L = st.live || {}, B = st.backfill || {};
+  const cell = (lb, v, note, cls = "") => `<div class="stat"><div class="lb">${lb}</div><div class="v ${cls}">${v}</div><div class="note">${note}</div></div>`;
+  box.innerHTML = `<div class="open-grid"><div class="open-side">
+      <div class="open-mode ${o.mode}"><div class="big">${ico} ${title}</div><div class="sub">${sub}</div><div class="on">${onTxt}</div>${rule}</div>${late}
+      <div class="notice"><b>${isS ? "放空" : "做多"}步驟</b><ol class="steps">${steps.map((s) => `<li>${s}</li>`).join("")}</ol>
+        <div class="risk-line ${worst > rk.daily_loss_limit ? "warn" : "ok"}">🛡️ 前 ${top.length} 檔各 ${settings.lots} 張、全部停損約 <b>−${fmt(worst)}</b>。${rk.enabled ? `你的日限 −${fmt(rk.daily_loss_limit)}，依名次約只能做 <b>${fit}</b> 檔。` : ""}</div></div>
+      <div class="stat-row open-stats">
+        ${cell("上線後（" + R.adopted.slice(5).replace("-", "/") + " 起）", L.n ? `${signTxt(L.net)}${fmt(L.net)}` : "累積中", L.n ? `${L.n} 筆・每筆 ${pctTxt(L.avg_ret_pct)}` : "第一筆復盤後顯示", L.n ? signCls(L.net) : "")}
+        ${cell("2026 回算（官方行情）", `${signTxt(B.net)}${fmt(B.net)}`, `${B.n} 筆・每筆 ${pctTxt(B.avg_ret_pct)}・各 1 張`, signCls(B.net))}
+        ${cell("2015～2026 研究", "+0.39%／筆", "樣本外、扣成本；12 年都賺，近兩年約 +0.16%", "up")}
+      </div></div>
+    <div class="open-main">
+      <div class="sec-head"><h3 class="swing-h3">${isS ? "🔻 放空名單" : "🔺 恐慌開盤做多名單"}<span class="muted small">　${o.generated_on} 收盤後產生，適用下一交易日</span></h3>
+        <div class="seg" role="group" aria-label="切換名單"><button type="button" data-side="short" class="${isS ? "active" : ""}">放空 ${o.short.length}</button><button type="button" data-side="long" class="${isS ? "" : "active"}">做多 ${o.long.length}</button></div></div>
+      ${decided && side !== o.mode ? `<div class="risk-line block">🛑 這不是今天的方向，僅供查看。</div>` : ""}
+      ${openRowsHtml(list)}
+      <div class="notice small">已排除處置股、注意股、不可當沖／暫停先賣後買、ETF，以及 1 張停損就超過日限的高價股。排序依據：昨天盤中漲越多、近 20 日越常開高的股票，隔天開盤後越容易回吐；昨天漲停的排到最後（容易再鎖漲停、補不回來）。</div>
+    </div></div>`;
+  box.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => { openView = b.dataset.side; renderOpening(); }));
+}
+
+/* 開盤書復盤：損益依使用者折數／張數即時重算 */
+const OPEN_WHY = { close: "收盤出場", stop: "🛑 停損", lock: "🔒 鎖死（含罰則）", gap_low: "開低於區間，不做", gap_high: "開高於區間，不做" };
+let openChart = null, openRange = "all";
+function renderOpeningReview() {
+  const box = $("#openReview"), all = DB.openingReviews;
+  if (!DB.opening || !all?.length) { box.innerHTML = ""; return; }
+  const live = all.filter((d) => !d.backfill);
+  const days = openRange === "live" ? live : openRange === "20" ? all.slice(-20) : all;
+  const rk = riskParams(), lots = settings.lots;
+  let c1 = 0, c2 = 0; const cumA = [], cumB = [], bars = [], rets = []; let win = 0, stop = 0, act = 0, worst = 0, pk = 0, mdd = 0, notional = 0, n2 = 0, worst2 = 0;
+  days.forEach((d) => {
+    let net = 0, net2 = 0, bud = rk.daily_loss_limit, used = 0;
+    d.picks.forEach((r) => {
+      if (r.status !== "exec") return;
+      r._net = sideNet(r.side, r.fill, r.exit, lots).net;
+      net += r._net; rets.push(r._net / (r.fill * lots * 1000) * 100); win += r._net > 0; stop += r.why === "stop"; used += r.fill * lots * 1000;
+      const w = -sideNet(r.side, r.fill, r.stop, lots).net;
+      if (w <= bud) { bud -= w; net2 += r._net; n2++; r._fit = true; } else r._fit = false;
+    });
+    d._net = net; if (d.n_exec) { act++; notional += used; }
+    c1 += net; c2 += net2; pk = Math.max(pk, c1); mdd = Math.min(mdd, c1 - pk); worst = Math.min(worst, net); worst2 = Math.min(worst2, net2);
+    cumA.push(c1); cumB.push(c2); bars.push(net);
+  });
+  const n = rets.length, avg = n ? rets.reduce((a, b) => a + b, 0) / n : 0;
+  const S = (lb, v, note = "", cls = "") => `<div class="stat"><div class="lb">${lb}</div><div class="v ${cls}">${v}</div>${note ? `<div class="note">${note}</div>` : ""}</div>`;
+  const list = [...days].reverse().slice(0, 40).map((d, i) => {
+    const rows = d.picks.filter((r) => r.status !== "nodata").map((r) => {
+      const gap = (r.open / r.close - 1) * 100, ex = r.status === "exec";
+      return `<tr class="${ex ? "" : "dim"}"><td class="lf sticky-col" data-v="${r.rank}"><span class="rank">${r.rank}</span> <b>${r.code}</b> ${r.name}</td><td data-v="${r.close}">${fmt2(r.close)}</td>
+        <td data-v="${gap}">${fmt2(r.open)}<div class="plan ${signCls(gap)}">${pct1(gap)}</div></td>
+        <td data-v="${r.stop ?? ""}">${r.stop != null ? fmt2(r.stop) : "–"}</td><td data-v="${r.exit ?? ""}">${r.exit != null ? fmt2(r.exit) : "–"}</td>
+        <td class="lf">${r.status === "reserve" ? "候補（已滿）" : OPEN_WHY[r.why] || r.why}${ex && rk.enabled && !r._fit ? ` <span class="muted">超日限</span>` : ""}</td>
+        <td data-v="${ex ? r._net : ""}" class="${ex ? signCls(r._net) : ""}">${ex ? `<b>${signTxt(r._net)}${fmt(r._net)}</b><div class="plan">${pctTxt(r.ret_pct)}</div>` : "–"}</td></tr>`;
+    }).join("");
+    return `<details class="day-block"${i === 0 ? " open" : ""}><summary><span class="d">${d.date}</span><span class="s">${{ short: "🔻 放空", long: "🔺 做多", none: "⏸ 不做" }[d.mode]}・隔夜 ${pctTxt(d.w)}${d.n_exec ? `・執行 ${d.n_exec}（賺 ${d.n_win}・停損 ${d.n_stop}）` : ""}${d.backfill ? "・回算" : ""}</span>
+      <span class="pnl ${signCls(d._net)}">${d.n_exec ? signTxt(d._net) + fmt(d._net) : "–"}</span></summary>
+      ${rows ? `<div class="tbl-wrap"><table class="trades sortable"><thead><tr><th class="lf sticky-col" data-sort="num" data-first="asc">名次／股票</th><th data-sort="num">昨收</th><th data-sort="num">開盤</th><th data-sort="num">停損</th><th data-sort="num">出場</th><th class="lf">結果</th><th data-sort="num">淨損益</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}</details>`;
+  }).join("");
+  box.innerHTML = `<div class="sec-head"><h3 class="swing-h3">📒 開盤書復盤</h3><div class="seg" role="group" aria-label="期間">
+      ${[["all", "全部"], ["live", `上線後 ${live.length} 日`], ["20", "近 20 日"]].map(([k, t]) => `<button type="button" data-r="${k}" class="${openRange === k ? "active" : ""}">${t}</button>`).join("")}</div></div>
+    <div class="stat-row">${S(`累計淨損益（各 ${lots} 張）`, `${signTxt(c1)}${fmt(c1)}`, `${act} 個交易日、${n} 筆`, signCls(c1))}${S("每筆平均", pctTxt(avg), `勝率 ${n ? (win / n * 100).toFixed(0) : "–"}%・停損 ${n ? (stop / n * 100).toFixed(0) : "–"}%`, signCls(avg))}
+      ${S("最大回撤", fmt(mdd), `最差單日 ${fmt(worst)}`, mdd < 0 ? "down" : "")}${S(`遵守日限 −${fmt(rk.daily_loss_limit)}`, `${signTxt(c2)}${fmt(c2)}`, `${n2} 筆・最差單日 ${fmt(worst2)}`, signCls(c2))}
+      ${S("平均每日動用", act ? `${(notional / act / 10000).toFixed(0)} 萬` : "–", "放空金額合計")}</div>
+    <div class="chart-card"><canvas id="openChart"></canvas></div>
+    <div class="notice small">進場是開盤價、出場只有停損或收盤，先後沒有歧義，所以用官方日K就能精確重放（停損多算 1 檔滑價）。${R_ADOPT()} 之前是把規則套回 2026 年官方行情的<b>回算</b>，不是當時真的有給這份名單；排序權重只用 2012～2025 年的資料訓練。</div>
+    ${list || `<div class="empty">上線後的第一筆復盤會在下一個交易日收盤後出現。</div>`}`;
+  box.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => { openRange = b.dataset.r; renderOpeningReview(); }));
+  chartWhenVisible("review", () => {
+    if (openChart) openChart.destroy();
+    const el = $("#openChart"); if (!el) return;
+    openChart = new Chart(el, {
+      data: { labels: days.map((d) => d.date.slice(5)), datasets: [
+        { type: "line", label: `累計（全部 ${DB.opening.rules.max_exec} 檔）`, data: cumA, borderColor: "#f5c04e", backgroundColor: "transparent", tension: .25, pointRadius: 0, borderWidth: 2, yAxisID: "y1" },
+        { type: "line", label: "累計（遵守日限）", data: cumB, borderColor: "#4da3ff", borderDash: [4, 4], backgroundColor: "transparent", tension: .25, pointRadius: 0, borderWidth: 1.5, yAxisID: "y1" },
+        { type: "bar", label: "單日", data: bars, backgroundColor: bars.map((v) => (v >= 0 ? "#ff5d52cc" : "#2ecc71cc")), yAxisID: "y" }] },
+      options: { responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, plugins: { legend: { labels: { color: "#93a4b8", boxWidth: 12, font: { size: 11 } } } },
+        scales: { x: { ticks: { color: "#5b6675", font: { size: 10 }, maxTicksLimit: 10 }, grid: { color: "#1c2330" } }, y: { ticks: { color: "#5b6675", font: { size: 10 } }, grid: { color: "#1c2330" } }, y1: { position: "right", ticks: { color: "#93a4b8", font: { size: 10 } }, grid: { drawOnChartArea: false } } } },
+    });
+  });
+}
+const R_ADOPT = () => DB.opening?.rules?.adopted || "採納日";
+
+/* ---------- 月營收動能組合（波段底倉，2026-12-22 採納） ---------- */
+function swingRevenueHtml(v) {
+  if (!v) return "";
+  const head = `<h3 class="swing-h3">📈 月營收動能組合（波段資金的 ${v.share_pct}%）</h3>`;
+  if (!v.targets?.length) return head + `<div class="notice small">尚無名單（等待月營收資料）。</div>`;
+  const reb = v.actions?.kind === "rebalance", st = v.stats || {}, w = (v.share_pct / v.n).toFixed(1);
+  const S = (lb, x, note, cls = "") => `<div class="stat"><div class="lb">${lb}</div><div class="v ${cls}">${x}</div><div class="note">${note}</div></div>`;
+  const chips = (L) => L.map((t) => `<b>${t.code}</b> ${t.name}`).join("、");
+  const act = reb
+    ? `<div class="notice">🔔 <b>下一交易日開盤要做</b>：<ul class="idle-acts">${v.actions.sell.length ? `<li>賣出 ${v.actions.sell.length} 檔：${chips(v.actions.sell)}</li>` : ""}<li>買進 ${v.actions.buy.length} 檔，<b>每檔約波段總資金的 ${w}%</b>（可用盤中零股）：${chips(v.actions.buy)}</li></ul><span class="small muted">開盤漲停買不到的就跳過，那份資金留現金到下次換股。</span></div>`
+    : `<div class="notice">✅ 續抱，不用動作。下次換股約 <b>${v.next_rebalance}</b>（每月 10 日營收公告截止後的第一個交易日收盤選股、隔天開盤換）。</div>`;
+  const H = new Map((v.holdings || []).map((h) => [h.code, h]));
+  const extra = (v.holdings || []).filter((h) => !v.targets.some((t) => t.code === h.code));
+  const row = (t, h) => `<tr><td class="lf sticky-col" data-v="${t.rank}"><span class="rank">${t.rank}</span> <b>${t.code}</b> ${t.name}${!h ? ` <span class="badge wait">待買</span>` : ""}</td>
+    <td data-v="${t.yoy ?? ""}" class="${signCls(t.yoy)}">${pct1(t.yoy)}</td><td data-v="${t.rr ?? ""}">${t.rr ?? "–"}</td><td data-v="${t.hi ?? ""}">${t.hi == null ? "–" : t.hi + "%"}</td>
+    <td data-v="${h?.last ?? t.close}">${fmt2(h?.last ?? t.close)}</td><td data-v="${h?.buy_px ?? ""}">${h ? `${fmt2(h.buy_px)}<div class="plan muted">${h.buy_date}</div>` : "–"}</td>
+    <td data-v="${h?.ret_pct ?? ""}" class="${signCls(h?.ret_pct)}">${h ? pctTxt(h.ret_pct) : "–"}</td></tr>`;
+  const tbl = `<div class="tbl-wrap"><table class="trades sortable"><thead><tr><th class="lf sticky-col" data-sort="num" data-first="asc">名次／股票</th><th data-sort="num">營收年增</th><th data-sort="num" title="近 3 月平均營收 ÷ 近 12 月平均營收">近3月／近12月</th><th data-sort="num" title="收盤價占一年內最高價的比例">占一年高</th><th data-sort="num">收盤</th><th data-sort="num">買進</th><th data-sort="num">報酬</th></tr></thead>
+    <tbody>${v.targets.map((t) => row(t, H.get(t.code))).join("")}${extra.map((h) => row(h, h)).join("")}</tbody></table></div>`;
+  const tr = (v.trades || []).slice(0, 60).map((t) => `<tr><td class="lf" data-v="${t.code}"><b>${t.code}</b> ${t.name}</td><td data-v="${t.buy_date}">${t.buy_date}</td><td data-v="${t.sell_date}">${t.sell_date}</td><td data-v="${t.days}">${t.days}</td><td data-v="${t.ret_pct}" class="${signCls(t.ret_pct)}">${pctTxt(t.ret_pct)}</td></tr>`).join("");
+  return head + `<div class="stat-row">${S("目前依據", `${v.month} 營收`, `從 ${v.n_universe} 檔流動股選 ${v.n} 檔`)}${S("下次換股", `約 ${v.next_rebalance.slice(5).replace("-", "/")}`, "每月一次")}
+    ${st.days ? S("上線後報酬", pctTxt(st.ret_pct), `同期 0050 ${pctTxt(st.bench_pct)}（皆未計股利）`, signCls(st.ret_pct)) : S("上線後報酬", "尚未開始", `${v.adopted} 開盤建倉`)}${S("研究（2013～2026）", "年化 +33%", "最差路徑 +28%；最大回撤約 −40%", "up")}</div>
+    ${act}${tbl}${tr ? `<details class="day-block"><summary><span class="d">已換出的交易</span><span class="s">${v.trades.length} 筆・勝率 ${st.win_rate}%・單筆均 ${pctTxt(st.avg_trade_pct)}</span></summary><div class="tbl-wrap"><table class="trades sortable"><thead><tr><th class="lf" data-sort="text">股票</th><th data-sort="date">買進</th><th data-sort="date">賣出</th><th data-sort="num">持有日</th><th data-sort="num">淨報酬</th></tr></thead><tbody>${tr}</tbody></table></div></details>` : ""}
+    <div class="notice small">怎麼選：營收年增率、近 3 月營收相對近 12 月、股價離一年高點多近，三項名次平均取前 ${v.n}。<b>要整籃買</b>：獲利集中在少數大漲股，拿掉最好的 5% 交易後單筆幾乎不賺。崩跌時它會跟著大盤跌（2026-11 那波回算約 −21%），所以只放一半資金。</div>`;
+}
+
 
 /* ---------- 設定 ---------- */
 $("#btnSettings").addEventListener("click", () => {
@@ -1417,6 +1594,7 @@ $("#btnSaveSettings").addEventListener("click", () => {
   localStorage.setItem("sp_settings", JSON.stringify(settings));
   $("#settingsDlg").close();
   if (DB.reviews) renderReview();
+  renderOpening(); renderOpeningReview();
 });
 $("#btnCancelSettings").addEventListener("click", () => $("#settingsDlg").close());
 

@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """開盤前檢查：資料是否已更新到最近一個交易日，並列出波段持倉今天要用的停損／鎖利價位。
 
+2026-12-23 起另列：開盤書今天做哪一邊與前幾名、月營收組合今天要不要換股。
+
 用法：python scripts/morning_check.py [--json]
 - 預期資料日＝台北時間「今天以前」最近一個有行情的交易日（以 TPEx 當日行情是否存在判定，自動跳過週末與休市日）。
 - 輸出：是否已更新（fresh）、預期與實際資料日、持倉逐檔價位（未鎖利＝停損／鎖利地板；已鎖利＝移停水位／地板），
@@ -62,9 +64,16 @@ def main():
                 "ref_target": p.get("ref_target"), "ref_target_pct": p.get("ref_target_pct")}
                for p in state.get("pending", [])]
     idle = state.get("idle") or None
+    def opt(rel):
+        f = ROOT / rel
+        return json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
+    op, rev = opt("data/opening/latest.json"), opt("data/swing/revenue.json")
+    opening = None if not op else {"generated_on": op["generated_on"], "mode": op["mode"], "w": op.get("w"), "dawn_at": op.get("dawn_at"),
+                                   "rules": op["rules"], "list": (op["long"] if op["mode"] == "long" else [] if op["mode"] == "none" else op["short"])}
+    revenue = None if not rev else {k: rev.get(k) for k in ("generated_on", "month", "next_rebalance", "share_pct", "n", "actions")}
     out = {"fresh": fresh, "expected_date": expected, "expected_verified": verified, "data_date": have,
            "market_date": market.get("date"), "updated_at": state.get("updated_at"),
-           "positions": pos, "pending": pending, "exit_rule": ex,
+           "positions": pos, "pending": pending, "exit_rule": ex, "opening": opening, "revenue": revenue,
            "idle": None if not idle else {k: idle.get(k) for k in ("etf", "state", "changed", "since", "close", "ma", "ma_days",
                                                                     "dist_pct", "actions")}}
     if as_json:
@@ -72,6 +81,23 @@ def main():
     else:
         flag = "✅ 已更新" if fresh else "⚠️ 尚未更新"
         print(f"{flag}：預期資料日 {expected}{'' if verified else '（未能連線確認，以平日推估）'}，目前波段資料日 {have}、選股資料日 {market.get('date')}，更新於 {state.get('updated_at')}")
+        if opening:
+            r = opening["rules"]
+            head = {"short": f"開盤放空（取前 {r['max_exec']} 檔開盤價在區間內者，成交價 +{r['stop_pct']:g}% 停損，收盤回補）",
+                    "long": f"恐慌開盤做多（前 {r['max_exec']} 檔，成交價 −{r['stop_pct']:g}% 停損，收盤賣出）", "none": "今天不做當沖"}.get(
+                        opening["mode"], "方向待定（隔夜美股尚未更新；> −2% 放空、≤ −3% 做多、中間不做）")
+            print(f"當沖開盤書（{opening['generated_on']} 名單，隔夜 {opening['w'] if opening['w'] is not None else '—'}%）：{head}")
+            for p in opening["list"][:12]:
+                band = f"開盤 {p['open_min']}～{p['open_max']}" if p["side"] == "short" else f"開盤 ≤ {p['open_max']}"
+                print(f"  {p['rank']:>2}. {p['code']} {p['name']} 昨收 {p['close']}・{band}・平盤開出停損 {p['ref_stop']}")
+        if revenue and revenue["actions"]["kind"] == "rebalance":
+            a = revenue["actions"]
+            print(f"月營收組合：今天開盤換股（依 {revenue['month']} 營收，每檔約波段總資金 {revenue['share_pct'] / revenue['n']:.1f}%）")
+            if a["sell"]:
+                print("  賣出：" + "、".join(f"{x['code']} {x['name']}" for x in a["sell"]))
+            print("  買進：" + "、".join(f"{x['code']} {x['name']}" for x in a["buy"]))
+        elif revenue:
+            print(f"月營收組合：續抱，下次換股約 {revenue['next_rebalance']}")
         print(f"波段持倉 {len(pos)} 檔（今天盤中適用）：")
         for p in pos:
             tag = "🔒已鎖利" if p["locked"] else "未鎖利"

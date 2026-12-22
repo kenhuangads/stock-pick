@@ -5,9 +5,9 @@
 故本模組平時待命、只在閘門開啟日產生波段建議單，並以官方日K逐日模擬持倉（悲觀順序）。
 
   市場壓力計：流動股等權日報酬 EW、近 5 日累計 MKT5（%）
-  閘門 T1：MKT5 ≤ −8%（深跌）——config 可限制：t1_setups（預設 R2c 限定）、t1_max_new（T1 日新進場上限 3）、
-            t1_enabled=false 即只在反彈確認日出單（3 年 A/B：T2only +61.6%/回撤 −0.7%，但會錯過無大反彈日的事件）
-  閘門 T2：MKT5 ≤ −5% 且當日 EW ≥ +3%（反彈確認日；config 自 2026-10-20 放寬為 −3%，觀察項——見 README）
+  閘門 T1：MKT5 ≤ −13%（深跌）——**2026-12-23 起關閉**（t1_enabled=false）：2012～2026 重放 T1 單 40 筆平均僅 +2.5%、
+            還佔走反彈日名額；關掉後每筆 +9.5%→+13.1%、獲利因子 3.7→5.7（docs/structure_research_2026-12-22.md）
+  閘門 T2：MKT5 ≤ −3% 且當日 EW ≥ +3%（反彈確認日；2012～2026 共 9 次事件）。2026-12-23 起只買 R1（t2_setups）：9/9 事件為正
   型態 R1 ：收盤漲停（漲幅 ≥9.5%）且收盤離 60 日高 ≥20%（深跌後漲停，優先）
   型態 R2c：5 日跌幅 ≥15% 且今日收紅（急跌後首根紅K）
   排序　　：綜合分＝同日分位數加權「離 60 日高深度（深好）／量比（低好）／20 日均成交值（大好）」
@@ -48,7 +48,9 @@ DEFAULT_CFG = {
     "gate": {"mkt5_le": -8.0, "mkt5_le_rebound": -5.0, "rebound_day_ge": 3.0, "warn_mkt5_le": -5.0,
              # T1（只看深度、不問當日方向）的限制——3 年引擎 A/B（4 事件）：T1 日取用的單 +2.6%／勝率 43%、
              # 佔走槽位使反彈確認日只剩 1~2 槽；T2 日 +17%／勝率 94%。預設值＝舊行為（不限制）。
-             "t1_enabled": True, "t1_setups": None, "t1_max_new": 0},
+             "t1_enabled": True, "t1_setups": None, "t1_max_new": 0,
+             # T2 只出指定型態（None＝不限）。2012～2026 共 9 次反彈日事件：只做 R1 9/9 事件為正、R1＋R2c 7/9
+             "t2_setups": None},
     "liquidity": {"min_val_ma": 50_000_000, "min_price": 10, "max_price": 1000, "val_window": 20, "min_val_days": 5},
     "setups": {
         "R1": {"enabled": True, "min_chg_pct": 9.5, "min_drawdown_pct": 20, "lookback": 60, "min_lookback": 40},
@@ -65,7 +67,8 @@ DEFAULT_CFG = {
     "swing_tax": 0.003,
     "history_days": 80,
     # 閒置資金停泊（2026-12-15 採納）：預設關閉＝舊行為（閒置資金放現金）
-    "idle": {"enabled": False, "etf": "0050", "ma_days": 120, "etf_tax": 0.001},
+    # share_pct：停泊部分占波段資金比例（2026-12-23 起 50，另一半放月營收動能組合，見 revenue_book.py）
+    "idle": {"enabled": False, "etf": "0050", "ma_days": 120, "etf_tax": 0.001, "share_pct": 100},
 }
 SETUP_META = {
     "R1": {"name": "深跌後漲停", "desc": "收盤漲停（漲幅 ≥9.5%）且收盤離 60 日高 ≥20%"},
@@ -273,31 +276,37 @@ def idle_parking(snaps, scfg, fees_cfg, positions, pending, closed):
 
     # 下一交易日要做的事
     pp = scfg["position_pct"]
+    sh = ic.get("share_pct", 100)
+    cash_txt = "閒置資金（總資金扣掉持倉中的反彈單）" if sh >= 100 else f"波段資金的 {sh}%（另 {100 - sh}% 是月營收動能組合）"
     exits_today = [r for r in closed if r.get("exit_date") == dates[last]]
     lock_next = [r for r in positions if r.get("lock")]
     actions = []
     if state == "park" and (changed or last == live_from):
         what = "0050 收盤站上半年線" if changed else f"開始採用閒置資金停泊（{adopted}）"
-        actions.append({"kind": "buy_all", "text": f"{what} → 開盤把閒置資金（總資金扣掉持倉中的反彈單）買進 {code}"
+        actions.append({"kind": "buy_all", "text": f"{what} → 開盤把{cash_txt}買進 {code}"
                         + (f"；要買的 {len(pending)} 筆反彈單資金先預留" if pending else "")})
     elif state == "cash" and changed:
         actions.append({"kind": "sell_all", "text": f"{code} 收盤跌破半年線 → 開盤賣出全部停泊的 {code}，改放現金"})
     elif state == "park":
         if pending:
-            actions.append({"kind": "fund_entries", "text": f"開盤要買 {len(pending)} 筆反彈單：每筆資金（總資金 {pp}%）從 {code} 賣出撥用"})
+            actions.append({"kind": "fund_entries", "text": f"開盤要買 {len(pending)} 筆反彈單：每筆資金（總資金 {pp}%）先從 {code} 賣出撥用"
+                            + ("" if sh >= 100 else "，不夠再賣月營收組合名次最後的")})
         if exits_today:
             actions.append({"kind": "rebuy", "text": f"今天出場 {len(exits_today)} 筆反彈單：資金開盤買回 {code}"})
         if lock_next:
             actions.append({"kind": "rebuy", "text": f"{len(lock_next)} 筆跌停鎖死、開盤出場：出場後資金買回 {code}"})
+    if state == "cash" and pending:
+        actions.append({"kind": "fund_entries", "text": f"開盤要買 {len(pending)} 筆反彈單：每筆總資金 {pp}%，先用現金"
+                        + ("" if sh >= 100 else "，不夠再賣月營收組合名次最後的")})
     if not actions:
-        actions.append({"kind": "hold", "text": f"維持：閒置資金續抱 {code}" if state == "park"
-                        else f"維持：閒置資金放現金（{code} 在半年線下）"})
+        actions.append({"kind": "hold", "text": (f"維持：續抱 {code}" if state == "park" else f"維持：放現金（{code} 在半年線下）")
+                        + ("" if sh >= 100 else f"——這部分占波段資金 {sh}%")})
     return {
         "enabled": True, "etf": code, "etf_name": name, "ma_days": n_ma, "adopted": ic.get("adopted"),
         "date": dates[last], "close": round(c[last], 2), "ma": round(ma[last], 2),
         "dist_pct": round((c[last] / ma[last] - 1) * 100, 2), "state": state, "prev_state": prev_state,
         "changed": changed, "since": since, "actions": actions,
-        "position_pct": pp, "fee_pct": round(fee * 100, 4), "tax_pct": round(tax * 100, 3),
+        "position_pct": pp, "share_pct": sh, "fee_pct": round(fee * 100, 4), "tax_pct": round(tax * 100, 3),
         "switches": switches[::-1], "periods": out_periods[::-1],
         "record": {"from": dates[first], "n_switches": len(switches),
                    "park_days": sum(p["days"] for p in out_periods),
@@ -597,6 +606,8 @@ def process(cfg, snaps, days, allow_new=True):
                 if tier == "T1" and g.get("t1_setups"):
                     # T1 日只出指定型態（預設 R2c：投降日的急跌首紅K有效、深跌後漲停在非反彈日為負）
                     sigs = [s for s in sigs if s["setup"] in g["t1_setups"]]
+                if tier == "T2" and g.get("t2_setups"):
+                    sigs = [s for s in sigs if s["setup"] in g["t2_setups"]]
                 for k, s in enumerate(sigs, 1):
                     s["rank"] = k
                 brk = breaker_active(i, tier)

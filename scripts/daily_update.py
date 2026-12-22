@@ -6,7 +6,8 @@
   3. 迭代優化：滾動窗口重算各策略勝率/期望值 → 更新權重（汰弱留強）→ strategies.json
   4. 智能選股：用最新資料 + 最新權重掃描全市場 → picks.json（隔日建議單）
   5. 輸出 market.json 供前端自訂條件即時重新選股
-  6. 波段模組：市場壓力計／閘門／訊號／日K模擬持倉 → data/swing/（詳 swing.py）
+  6. 波段模組：市場壓力計／閘門／訊號／日K模擬持倉 → data/swing/（詳 swing.py）；月營收動能組合（revenue_book.py）
+  7. 開盤書：當沖主名單與復盤 → data/opening/（詳 opening_book.py）；步驟 2～5 的舊系統自 2026-12-23 起僅作虛擬對照
 
 用法：
   python scripts/daily_update.py            # 完整每日流程（抓網路資料）
@@ -30,6 +31,8 @@ from price_opt import run_price_opt
 from intraday import ensure_intraday, load_intraday
 from overnight import load_overnight, overnight_for, update_overnight
 from swing import run_swing
+from opening_book import run_opening, opening_dawn
+from revenue_book import run_revenue
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
@@ -370,6 +373,10 @@ def dawn_correction(cfg):
         # （隔夜翻轉日會把明天的方向改錯，直到隔天清晨才被正確校正）→ 跳過，等下一交易日清晨再校正
         print(f"[dawn] 已有今天（{today}）收盤資料，名單適用下一交易日 → 今天的隔夜訊號已過時，跳過校正")
         return
+    try:
+        opening_dawn(cfg, today.isoformat())     # 開盤書：美股收盤後確定今天放空／做多／不做
+    except Exception as e:  # noqa: BLE001
+        print(f"[opening] 清晨定向失敗：{e}")
     reviews = load_json(DATA / "reviews.json", [])
     strat_doc = load_json(LATEST / "strategies.json", None)
     price_doc = load_json(LATEST / "price_model.json", None)
@@ -527,6 +534,14 @@ def run_daily(cfg, args, prefetched=None):
             import traceback
             traceback.print_exc()
             print(f"[swing] 失敗：{e}")
+    # 開盤書（當沖主名單）與月營收動能組合（波段底倉）：各自獨立，失敗不阻斷其他流程（verify_opening／verify_swing 另行審計）
+    for name, fn in (("opening", lambda: run_opening(cfg, snaps, on_row)), ("revenue", lambda: run_revenue(cfg, snaps))):
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+            print(f"[{name}] 失敗：{e}")
 
     save_json(DATA / "reviews.json", reviews)
     save_json(LATEST / "market.json", market_doc)

@@ -60,10 +60,15 @@ jobs:
           else
             python scripts/daily_update.py ${{ inputs.force && '--force' || '' }}
           fi
+      - name: 月營收來源連線檢查（僅手動 force 時）
+        if: inputs.force
+        run: python scripts/revenue_book.py --probe || true
       - name: 復盤紀錄審計（逐筆重放核實，未通過不得 commit）
         run: python scripts/verify_reviews.py
       - name: 波段紀錄審計（ledger 重算須與 state 一致）
         run: python scripts/verify_swing.py
+      - name: 開盤書審計（逐筆重放、名單可重現）
+        run: python scripts/verify_opening.py
       - name: Commit 資料更新（push 後 Pages 自動建置）
         run: |
           git config user.name "github-actions[bot]"

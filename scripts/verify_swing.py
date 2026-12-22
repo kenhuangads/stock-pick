@@ -17,6 +17,7 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 import twstock
 import swing
+import revenue_book
 
 ROOT = Path(__file__).resolve().parent.parent
 FIELDS = ("status", "fill", "fill_date", "stop", "target", "target_pct", "locked", "exit", "exit_date", "reason", "days",
@@ -77,6 +78,15 @@ def audit():
           f"持倉 {len(state.get('positions', []))}、買不到 {len(state.get('unfilled', []))}")
     if ledger.get("last_date") != snaps[-1]["date"]:
         print(f"[verify-swing] ⚠️ ledger 最後處理日 {ledger.get('last_date')} 落後最新快照 {snaps[-1]['date']}（波段流程可能失敗，請查 log）")
+    # 月營收組合：由換股名單（ledger）＋快照重算須與存檔一致
+    rl, rs = revenue_book.load_json(revenue_book.LEDGER, None), revenue_book.load_json(revenue_book.STATE, None)
+    if rl and rs and rs.get("generated_on") == snaps[-1]["date"]:
+        want = json.loads(json.dumps(revenue_book.compute_state(cfg, snaps, rl), ensure_ascii=False))
+        bad = [k for k in want if want[k] != rs.get(k)]
+        if bad:
+            issues.append("月營收組合重算不一致：" + "、".join(bad))
+        else:
+            print(f"[verify-swing] 月營收組合：換股 {len(rl['rebalances'])} 次、持股 {len(rs['holdings'])} 檔，重算一致")
     if issues:
         print(f"[verify-swing] ⚠️ 發現 {len(issues)} 筆問題：")
         for i in issues:

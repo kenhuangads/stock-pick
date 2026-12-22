@@ -130,12 +130,16 @@
       "mkt5_le_rebound": -3.0,
       "rebound_day_ge": 3.0,
       "warn_mkt5_le": -5.0,
-      "t1_enabled": true,
+      "t1_enabled": false,
       "t1_setups": [
         "R2c"
       ],
       "t1_max_new": 3,
-      "t1_threshold_adopted": "2026-11-06"
+      "t1_threshold_adopted": "2026-11-06",
+      "t2_setups": [
+        "R1"
+      ],
+      "t1_off_adopted": "2026-12-23"
     },
     "liquidity": {
       "min_val_ma": 50000000,
@@ -198,7 +202,15 @@
       "etf": "0050",
       "ma_days": 120,
       "etf_tax": 0.001,
-      "adopted": "2026-12-15"
+      "adopted": "2026-12-15",
+      "share_pct": 50
+    },
+    "revenue": {
+      "enabled": true,
+      "adopted": "2026-12-23",
+      "share_pct": 50,
+      "n": 20,
+      "signal_day": 10
     }
   },
   "book_gate": {
@@ -217,5 +229,16 @@
     "adopted": "2026-10-22",
     "review_after_days": 92,
     "min_contra_days": 10
+  },
+  "opening_book": {
+    "enabled": true,
+    "adopted": "2026-12-23",
+    "max_exec": 8,
+    "max_list": 20,
+    "gap_lo_pct": 0.0,
+    "gap_hi_pct": 2.0,
+    "stop_pct": 4.0,
+    "short_overnight_gt": -2.0,
+    "long_overnight_le": -3.0
   }
 }

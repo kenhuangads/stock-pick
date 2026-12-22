@@ -291,15 +291,18 @@ dialog::backdrop { background: rgba(0,0,0,.6); backdrop-filter: blur(3px); }
   .explain .s-item p { font-size: 13px; }
 
   /* 今日選股／自訂選股：左側欄（環境、健康度、風險總覽／篩選條件，捲動時固定）＋右側卡片多欄 */
-  #panel-picks.active, #panel-custom.active {
+  #panel-custom.active {
     display: grid; grid-template-columns: var(--side) minmax(0, 1fr); gap: 18px; align-items: start;
   }
-  #picksInfo, #customForm {
+  #customForm {
     grid-column: 1; grid-row: 1 / span 3; position: sticky; top: calc(var(--sticky-top, 100px) + 12px);
     max-height: calc(100vh - var(--sticky-top, 100px) - 28px); overflow: auto; margin-bottom: 0;
   }
-  #picksList, #customList, #customInfo, #panel-picks > .explain { grid-column: 2; }
-  #panel-picks > .explain { margin-top: 2px; }
+  #customList, #customInfo { grid-column: 2; }
+  /* 開盤書：左側方向與步驟（固定）＋右側名單 */
+  .open-grid { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); gap: 18px; align-items: start; }
+  .open-side { position: sticky; top: calc(var(--sticky-top, 100px) + 12px); }
+  .open-main .sec-head { margin-top: 0; }
   .filter-card .grid2 { grid-template-columns: 1fr 1fr; }
   #picksInfo::-webkit-scrollbar, #customForm::-webkit-scrollbar { width: 6px; }
   #picksInfo::-webkit-scrollbar-thumb, #customForm::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
@@ -328,7 +331,7 @@ dialog::backdrop { background: rgba(0,0,0,.6); backdrop-filter: blur(3px); }
 }
 .sec-nav button.active { border-color: var(--gold); color: var(--gold); }
 .sec-nav .cnt:not(:empty) { margin-left: 5px; background: rgba(245,192,78,.18); color: var(--gold); border-radius: 999px; padding: 0 6px; font-size: 11.5px; }
-#swingGauge, #swingToday, #swingIdle, #swingPositions, #swingEventsSec, #swingRules { scroll-margin-top: calc(var(--sticky-top, 57px) + 58px); }
+#swingGauge, #swingToday, #swingRevenue, #swingIdle, #swingPositions, #swingEventsSec, #swingRules { scroll-margin-top: calc(var(--sticky-top, 57px) + 58px); }
 .sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 18px 0 8px; }
 .sec-head .swing-h3 { margin: 0; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; background: var(--card); }
@@ -384,3 +387,31 @@ table.sortable thead th[data-dir] { color: var(--gold); }
 .pos-fresh { font-size: 12.5px; color: var(--muted); margin: -2px 0 8px; }
 .pos-fresh b { color: var(--text); }
 .notice.stale-warn { border-color: rgba(255,140,60,.6); background: rgba(255,140,60,.08); color: #ffcf9e; }
+
+/* ---------- 開盤書（當沖主名單） ---------- */
+.open-mode { border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 12px; background: var(--card); }
+.open-mode .big { font-size: 20px; font-weight: 800; }
+.open-mode .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+.open-mode .on { font-size: 13px; margin: 10px 0 8px; line-height: 1.6; }
+.open-mode.short { border-color: rgba(46,204,113,.5); background: rgba(46,204,113,.07); }
+.open-mode.long { border-color: rgba(255,93,82,.5); background: rgba(255,93,82,.07); }
+.open-mode.pending, .open-mode.none { border-color: rgba(245,192,78,.45); }
+.mini-rule { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.mini-rule td { padding: 5px 8px; border-top: 1px solid var(--line); color: var(--muted); }
+.mini-rule tr.on td { color: var(--text); font-weight: 700; background: rgba(245,192,78,.12); }
+.steps { margin: 6px 0 10px; padding-left: 1.4em; }
+.steps li { margin: 5px 0; }
+.stat .note { font-size: 11px; color: var(--muted); margin-top: 3px; line-height: 1.45; }
+.open-stats { grid-template-columns: 1fr !important; }
+.open-stats .stat { text-align: left; }
+.open-table td, .open-table th { vertical-align: top; }
+.open-table .sticky-col, #swingRevenue .sticky-col { position: sticky; left: 0; z-index: 1; background: var(--bg); box-shadow: 1px 0 0 var(--line); }
+.open-table td:last-child { white-space: normal; min-width: 150px; }
+.explain.legacy { margin-top: 26px; border-style: dashed; }
+.explain.legacy > summary { color: var(--muted); }
+.explain.legacy[open] > summary { margin-bottom: 10px; }
+@media (min-width: 640px) and (max-width: 1023px) { .open-stats { grid-template-columns: repeat(3, 1fr) !important; } }
+#openReview .stat-row { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+@media (max-width: 480px) { #openReview .stat-row { grid-template-columns: repeat(2, 1fr); } }
+.show-sm { display: none; }
+@media (max-width: 600px) { .show-sm { display: block; } .open-table th, .open-table td { padding: 7px 5px; } }
