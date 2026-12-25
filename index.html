@@ -3,33 +3,37 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0e1116">
+<meta name="theme-color" content="#161b3d">
 <title>台股當沖選股 DayTrade Picker</title>
 <meta name="description" content="台股當沖智能選股、每日復盤與策略迭代優化工具">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="style.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="style.css?v=20261225">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js"></script>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-chart" viewBox="0 0 24 24"><path opacity=".38" d="M4 11h4v9H4zM16 8h4v12h-4z"/><path d="M10 5h4v15h-4z"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><path opacity=".38" d="M10 3a7 7 0 1 1 0 14 7 7 0 0 1 0-14z"/><path d="M15.500 14 21 19.500 19.500 21 14 15.500z"/></symbol><symbol id="i-doc" viewBox="0 0 24 24"><path opacity=".38" d="M6 2h8v6h6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"/><path d="M8 11h8v1.800H8zM8 15h6v1.800H8zM14 2l6 6h-6z"/></symbol><symbol id="i-filter" viewBox="0 0 24 24"><path opacity=".38" d="M2 3h20l-8 9h-4z"/><path d="M10 12h4v9l-4-2z"/></symbol><symbol id="i-gear" viewBox="0 0 24 24"><path opacity=".38" d="M10.500 2h3l.6 2.600 2 .9 2.300-1.400 2.100 2.100-1.400 2.300.9 2 2.500.5v3l-2.500.6-.9 2 1.400 2.300-2.100 2.100-2.300-1.400-2 .9-.6 2.500h-3l-.6-2.500-2-.9-2.300 1.400-2.100-2.100 1.400-2.300-.9-2L1.500 14v-3l2.500-.5.9-2-1.400-2.300 2.100-2.100 2.300 1.400 2-.9z"/><path d="M12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6z"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path opacity=".38" d="M12 2l8 3v6c0 5.500-3.500 9.500-8 11-4.500-1.500-8-5.500-8-11V5z"/><path d="M10.800 15.500 7.500 12.200l1.400-1.400 1.900 1.900 4.300-4.300 1.400 1.400z"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path opacity=".38" d="M12 2.500 23 21H1z"/><path d="M10.900 9h2.200v6h-2.200zM10.900 16.300h2.200v2.200h-2.200z"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><path opacity=".38" d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20z"/><path d="M11 6.500h2v5l3.500 2-1 1.700L11 12.700z"/></symbol><symbol id="i-up" viewBox="0 0 24 24"><path d="M12 4l8 9h-5v7H9v-7H4z"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="M12 20 4 11h5V4h6v7h5z"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 4h3.500v16H7zM13.500 4H17v16h-3.500z"/></symbol><symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 2c1.500 6.500 3.500 8.500 10 10-6.500 1.500-8.500 3.500-10 10-1.500-6.500-3.500-8.500-10-10 6.500-1.500 8.500-3.500 10-10z"/></symbol><symbol id="i-list" viewBox="0 0 24 24"><path opacity=".38" d="M9 5.500h11V8H9zM9 11h11v2.500H9zM9 16.500h11V19H9z"/><path d="M4 5h3v3H4zM4 10.500h3v3H4zM4 16h3v3H4z"/></symbol><symbol id="i-calendar" viewBox="0 0 24 24"><path opacity=".38" d="M3 10h18v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M5 6h14a2 2 0 0 1 2 2v2H3V8a2 2 0 0 1 2-2zM7 3h2v4H7zM15 3h2v4h-2z"/></symbol><symbol id="i-star" viewBox="0 0 24 24"><path d="M12 2l3 6.700 7.200.8-5.400 4.900 1.500 7.200L12 18l-6.300 3.600 1.500-7.200L1.800 9.500 9 8.700z"/></symbol><symbol id="i-moon" viewBox="0 0 24 24"><path opacity=".38" d="M17 3l.9 2.100L20 6l-2.100.9L17 9l-.9-2.100L14 6l2.100-.9z"/><path d="M10 3a9 9 0 1 0 11 11.500A8 8 0 0 1 10 3z"/></symbol></svg>
 <header class="topbar">
   <div class="brand">
-    <span class="logo">⚡</span>
+    <img class="logo" src="icon.svg" alt="" width="34" height="34">
     <div>
       <h1>台股當沖選股</h1>
       <div class="sub" id="dataDate">載入中…</div>
     </div>
   </div>
-  <button class="icon-btn" id="btnSettings" title="設定" aria-label="設定">⚙️</button>
+  <button class="icon-btn" id="btnSettings" title="設定" aria-label="設定"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg></button>
 </header>
 
-<nav class="tabs" id="tabs">
-  <button class="tab active" data-tab="picks"><span class="t-ico">🎯</span>今日選股</button>
-  <button class="tab" data-tab="custom"><span class="t-ico">🔍</span>自訂選股</button>
-  <button class="tab" data-tab="review"><span class="t-ico">📒</span>每日復盤</button>
-  <button class="tab" data-tab="strategy"><span class="t-ico">🧬</span>策略績效</button>
-  <button class="tab" data-tab="swing"><span class="t-ico">🌊</span>波段</button>
+<nav class="tabs" id="tabs" aria-label="主選單">
+  <button type="button" class="tab active" data-tab="picks"><span class="t-ico"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg></span>今日選股</button>
+  <button type="button" class="tab" data-tab="swing"><span class="t-ico"><svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg></span>波段</button>
+  <button type="button" class="tab" data-tab="review"><span class="t-ico"><svg class="ic" aria-hidden="true"><use href="#i-doc"/></svg></span>每日復盤</button>
+  <button type="button" class="tab" data-tab="custom"><span class="t-ico"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg></span>自訂選股</button>
+  <button type="button" class="tab" data-tab="strategy"><span class="t-ico"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg></span>策略績效</button>
 </nav>
 
 <main>
@@ -37,12 +41,12 @@
   <section class="panel active" id="panel-picks">
     <div id="openingBox"></div>
     <details class="explain legacy" id="legacyPicks">
-      <summary>🗄 舊版名單（寬度判方向＋CDP 掛單）——只作虛擬對照，不建議執行</summary>
+      <summary>舊版名單（寬度判方向＋CDP 掛單）——只作虛擬對照，不建議執行</summary>
       <div class="notice small">2026-12-22 的 15 年研究發現它的多空判斷和台股當沖的結構相反（隔夜大漲就做多，偏偏那天開盤後跌最多），實際執行 179 天累計虧損，因此改由上方的「開盤書」取代。名單照常產生、復盤照常累積，只用來對照。</div>
       <div class="notice" id="picksInfo"></div>
       <div id="picksList" class="cards"></div>
       <details class="explain">
-        <summary>📖 本工具使用的選股指標說明（點開查看）</summary>
+        <summary>本工具使用的選股指標說明（點開查看）</summary>
         <div id="strategyExplain"></div>
         <p class="muted small">綜合分數 = 各觸發策略的權重加總；權重每日依復盤績效汰弱留強自動調整（見「策略績效」頁）。
         建議價位由 CDP 逆勢系統計算：買進掛 NL（近低值）、停利 NH（近高值）、停損 AL（最低值）、AH（最高值）為順勢突破加碼參考。</p>
@@ -52,6 +56,7 @@
 
   <!-- ===== 自訂選股 ===== -->
   <section class="panel" id="panel-custom">
+    <header class="hero mini h-custom"><div class="hero-in"><h2>自己設條件找股票</h2><p>從全市場挑出符合條件的股票。只列出結果，沒有驗證過能不能賺錢。</p></div></header>
     <form class="filter-card" id="customForm" onsubmit="return false">
       <div class="grid2">
         <label>價格下限（元）<input type="number" id="fPriceMin" value="10" min="0" step="1" inputmode="decimal"></label>
@@ -81,8 +86,8 @@
         </label>
       </fieldset>
       <div class="btn-row">
-        <button class="btn primary" id="btnScreen">🔍 重新選股</button>
-        <button class="btn" id="btnSaveFilter" type="button">💾 存為預設</button>
+        <button class="btn primary" id="btnScreen">重新選股</button>
+        <button class="btn" id="btnSaveFilter" type="button">存為預設</button>
         <button class="btn ghost" id="btnResetFilter" type="button">還原</button>
       </div>
     </form>
@@ -94,7 +99,7 @@
   <section class="panel" id="panel-review">
     <div id="openReview"></div>
     <details class="explain legacy" id="legacyReview">
-      <summary>🗄 舊版系統復盤（虛擬對照）</summary>
+      <summary>舊版系統復盤（虛擬對照）</summary>
     <div class="stat-row" id="reviewStats"></div>
     <div class="chart-card"><canvas id="pnlChart"></canvas></div>
     <div id="exitDist" class="dist-card"></div>
@@ -104,7 +109,7 @@
     成交那根不認停利（高點可能發生在買進之前）；其後每根先檢查停損、再停利，收盤前未觸及以收盤價沖銷。
     無 5 分K資料的舊紀錄以日K保守規則模擬。損益已含手續費（依你設定的折數）與當沖證交稅 0.15%。</div>
     <div class="log-card" id="priceModelCard" hidden>
-      <h3>📐 價格模型（進出場價迭代）</h3>
+      <h3>價格模型（進出場價迭代）</h3>
       <div class="notice small" id="priceModelInfo"></div>
       <div class="stat-row" id="priceModelStats"></div>
       <div id="priceModelLog" class="muted small"></div>
@@ -115,35 +120,36 @@
 
   <!-- ===== 策略績效 ===== -->
   <section class="panel" id="panel-strategy">
-    <div class="notice small">🗄 這一頁是<b>舊版系統</b>的策略權重，目前只作虛擬對照。當沖主名單已改用「今日選股」的開盤書。</div>
+    <header class="hero mini h-strategy"><div class="hero-in"><h2>舊版策略的成績單</h2><p>只作虛擬對照，不用照著做。當沖請看「今日選股」。</p></div></header>
     <div class="notice" id="stratInfo"></div>
     <div class="chart-card"><canvas id="stratChart"></canvas></div>
     <div id="stratList" class="cards"></div>
     <div class="log-card">
-      <h3>🧬 汰弱留強紀錄</h3>
+      <h3>汰弱留強紀錄</h3>
       <div id="evolveLog" class="muted small">尚無調整紀錄</div>
     </div>
   </section>
 
   <!-- ===== 波段（崩跌反彈） ===== -->
   <section class="panel" id="panel-swing">
+    <div id="swingHero"></div>
     <nav class="sec-nav" id="swingNav" aria-label="波段頁快速跳轉">
-      <button type="button" data-target="swingGauge">🌡 閘門</button>
-      <button type="button" data-target="swingToday">🟢 今日<span class="cnt" id="navTodayCnt"></span></button>
-      <button type="button" data-target="swingRevenue">📈 營收組合</button>
-      <button type="button" data-target="swingIdle">🅿️ 停泊</button>
-      <button type="button" data-target="swingPositions">📌 持倉<span class="cnt" id="navPosCnt"></span></button>
-      <button type="button" data-target="swingEventsSec">📚 事件績效</button>
-      <button type="button" data-target="swingRules">📖 規則</button>
+      <button type="button" data-target="swingRevenue">營收組合</button>
+      <button type="button" data-target="swingIdle">停泊</button>
+      <button type="button" data-target="swingGateSec">反彈單<span class="cnt" id="navTodayCnt"></span></button>
+      <button type="button" data-target="swingPositions">持倉<span class="cnt" id="navPosCnt"></span></button>
+      <button type="button" data-target="swingEventsSec">事件績效</button>
+      <button type="button" data-target="swingRules">規則</button>
     </nav>
-    <div class="stat-row" id="swingGauge"></div>
-    <div class="chart-card"><canvas id="swingChart"></canvas></div>
-    <div id="swingToday"></div>
     <div id="swingRevenue"></div>
     <div id="swingIdle"></div>
+    <h3 class="swing-h3" id="swingGateSec">崩跌反彈單</h3>
+    <div id="swingToday"></div>
+    <div class="stat-row" id="swingGauge"></div>
+    <div class="chart-card"><canvas id="swingChart"></canvas></div>
     <div id="swingPositions"></div>
     <div class="sec-head" id="swingEventsSec">
-      <h3 class="swing-h3">📚 事件績效（一次崩跌＝一組）</h3>
+      <h3 class="swing-h3">事件績效（一次崩跌＝一組）</h3>
       <div class="seg" id="swingTierFilter" role="group" aria-label="依進場日閘門層級篩選交易">
         <button type="button" data-f="all" class="active">全部</button>
         <button type="button" data-f="T1">只看 T1</button>
@@ -154,7 +160,7 @@
     <div class="notice small" id="swingTierSplit" hidden></div>
     <div id="swingEvents"></div>
     <details class="explain" id="swingRules">
-      <summary>📖 波段模組規則與研究依據（點開查看）</summary>
+      <summary>波段模組規則與研究依據（點開查看）</summary>
       <div id="swingExplain"></div>
     </details>
   </section>
@@ -162,13 +168,13 @@
 
 <footer class="foot">
   <div>資料來源：臺灣證券交易所、證券櫃檯買賣中心公開 API · 每個交易日收盤後自動更新（21:10 起多次排程兜底）</div>
-  <div class="warn">⚠️ 本工具為程式化研究與教育用途，所有數據與模擬結果僅供參考，非投資建議。當沖交易風險極高，請自行評估並承擔交易風險。</div>
+  <div class="warn">本工具為程式化研究與教育用途，所有數據與模擬結果僅供參考，非投資建議。當沖交易風險極高，請自行評估並承擔交易風險。</div>
 </footer>
 
 <!-- 設定彈窗 -->
 <dialog id="settingsDlg">
   <form method="dialog" class="settings">
-    <h3>⚙️ 交易成本設定</h3>
+    <h3>交易成本設定</h3>
     <label>手續費折數（例：2.8 折輸入 2.8）
       <input type="number" id="sDiscount" step="0.1" min="0.1" max="10" inputmode="decimal">
     </label>
@@ -181,7 +187,7 @@
     <p class="muted small">變更後復盤損益即時重算：手續費 = 成交金額 × 0.1425% × 折數（低於最低手續費以最低計）；當沖證交稅 = 賣出金額 × 0.15%。設定儲存在此裝置。</p>
 
     <fieldset class="strat-select">
-      <legend>🛡️ 每日虧損風控</legend>
+      <legend>每日虧損風控</legend>
       <label class="chk"><input type="checkbox" id="sRiskEnabled">啟用每日虧損風控（部位風險預算＋斷路器）</label>
       <label>每日累計虧損上限（元，觸及即停開新倉）
         <input type="number" id="sDailyLimit" step="1000" min="0" inputmode="numeric">
@@ -211,6 +217,6 @@
   </form>
 </dialog>
 
-<script src="app.js"></script>
+<script src="app.js?v=20261225"></script>
 </body>
 </html>

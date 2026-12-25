@@ -3,11 +3,14 @@
  * 手續費折數等個人設定存於 localStorage，復盤損益於前端即時重算。 */
 "use strict";
 
+if (window.Chart) Chart.defaults.font.family = 'Outfit, -apple-system, "PingFang TC", "Noto Sans TC", sans-serif';
 const $ = (s) => document.querySelector(s);
 const fmt = (n) => (n == null ? "–" : Number(n).toLocaleString("zh-TW"));
 const fmt2 = (n) => (n == null ? "–" : Number(n).toLocaleString("zh-TW", { maximumFractionDigits: 2 }));
 const signCls = (n) => (n > 0 ? "up" : n < 0 ? "down" : "flat");
 const signTxt = (n) => (n > 0 ? "+" : "");
+const ic = (name) => `<svg class="ic" aria-hidden="true"><use href="#i-${name}"/></svg>`;   // 圖示 sprite 在 index.html
+const md = (iso) => (iso ? `${+iso.slice(5, 7)}/${+iso.slice(8, 10)}` : "–");
 
 /* ---------- 個人設定 ---------- */
 const DEFAULT_SETTINGS = { discount: 2.8, minFee: 20, lots: 1 };
@@ -55,7 +58,7 @@ async function boot() {
     DB = { picks, market, reviews, strategies, priceModel, config, swing, opening, revenue, openingReviews: null };
     (market.strategies || []).forEach((s) => (stratMeta[s.id] = s));
     Object.entries(strategies.meta || {}).forEach(([id, m]) => (stratMeta[id] = { id, ...m }));
-    $("#dataDate").textContent = `資料日：${market.date} · 更新：${(market.updated_at || "").slice(0, 16).replace("T", " ")}`;
+    $("#dataDate").textContent = `${md(market.date)} 收盤資料，${md(market.updated_at)} ${(market.updated_at || "").slice(11, 16)} 更新`;
     renderOpening();
     renderPicks();
     initCustomForm();
@@ -449,7 +452,7 @@ function initCustomForm() {
   $("#btnScreen").addEventListener("click", runCustomScreen);
   $("#btnSaveFilter").addEventListener("click", () => {
     localStorage.setItem(FILTER_KEY, JSON.stringify(readFilterValues()));
-    $("#customInfo").innerHTML = "💾 已儲存為此裝置的預設條件（下次開啟自動套用）";
+    $("#customInfo").innerHTML = "已儲存為此裝置的預設條件（下次開啟自動套用）";
   });
   $("#btnResetFilter").addEventListener("click", () => {
     localStorage.removeItem(FILTER_KEY);
@@ -680,8 +683,8 @@ function renderReview() {
     ? `🛡️ 已套用每日虧損風控：部位<b>${rk.position_sizing === "risk_parity" ? `風險預算 ${fmt(rk.per_trade_risk)} 元/筆` : `固定 ${rk.lots} 張`}</b>、
        單日累計虧損觸及 <b>−${fmt(rk.daily_loss_limit)}</b> 或連虧 <b>${rk.max_consecutive_losses}</b> 筆即停開新倉。
        單日虧損破 ${fmt(rk.daily_loss_limit)} 的天數：<b class="down">原始 ${rawBreach} 天 → 風控後 ${mBreach} 天</b>；
-       未套風控的累計損益為 ${signTxt(totRaw)}${fmt(totRaw)}（每筆固定 ${settings.lots} 張）。可在 ⚙️ 設定調整。`
-    : `⚠️ 每日虧損風控已關閉，顯示為每筆固定 ${settings.lots} 張全開的原始結果。可在 ⚙️ 設定開啟。`;
+       未套風控的累計損益為 ${signTxt(totRaw)}${fmt(totRaw)}（每筆固定 ${settings.lots} 張）。可在右上角設定調整。`
+    : `⚠️ 每日虧損風控已關閉，顯示為每筆固定 ${settings.lots} 張全開的原始結果。可在右上角設定開啟。`;
 
   renderRiskSensitivity(days);
 
@@ -695,7 +698,7 @@ function renderReview() {
       datasets: [
         { type: "line", label: "累計（風控後）", data: cumManaged, borderColor: css.getPropertyValue("--gold").trim(),
           backgroundColor: "transparent", tension: 0.25, pointRadius: 0, borderWidth: 2, yAxisID: "y1" },
-        { type: "line", label: "累計（未風控）", data: cumRaw, borderColor: "#5b6675",
+        { type: "line", label: "累計（未風控）", data: cumRaw, borderColor: "#a3a8d4",
           borderDash: [4, 4], backgroundColor: "transparent", tension: 0.25, pointRadius: 0, borderWidth: 1.5, yAxisID: "y1" },
         { type: "bar", label: "單日（風控後）", data: daily.map((d) => d.net),
           backgroundColor: daily.map((d) => (d.net >= 0 ? cUp + "cc" : cDown + "cc")), yAxisID: "y" },
@@ -704,11 +707,11 @@ function renderReview() {
     options: {
       responsive: true, maintainAspectRatio: false,
       interaction: { mode: "index", intersect: false },
-      plugins: { legend: { labels: { color: "#93a4b8", boxWidth: 12, font: { size: 11 } } } },
+      plugins: { legend: { labels: { color: "#b9bce0", boxWidth: 12, font: { size: 11 } } } },
       scales: {
-        x: { ticks: { color: "#5b6675", font: { size: 10 }, maxTicksLimit: 10 }, grid: { color: "#1c2330" } },
-        y: { ticks: { color: "#5b6675", font: { size: 10 } }, grid: { color: "#1c2330" } },
-        y1: { position: "right", ticks: { color: "#8a7040", font: { size: 10 } }, grid: { display: false } },
+        x: { ticks: { color: "#a3a8d4", font: { size: 10 }, maxTicksLimit: 10 }, grid: { color: "#343d6e" } },
+        y: { ticks: { color: "#a3a8d4", font: { size: 10 } }, grid: { color: "#343d6e" } },
+        y1: { position: "right", ticks: { color: "#ffc85c", font: { size: 10 } }, grid: { display: false } },
       },
     },
   });
@@ -935,7 +938,7 @@ function renderStrategies() {
   const stats = d.stats || {};
   $("#stratInfo").innerHTML = `評估窗口：最近 <b>${d.window_days}</b> 個復盤日（累計 ${d.review_days} 日） ·
     每日收盤後自動重算：期望值轉負的策略停用（汰弱），績效好的策略加權（留強），直接影響隔日「今日選股」排序。
-    <br>🧪 <b>候選策略池</b>：新策略以權重 0 虛擬追蹤（觸發照記、不計分），樣本足夠且期望值實證轉正才自動納入計分；轉負會退回觀察區。`;
+    <br><b>候選策略池</b>：新策略以權重 0 虛擬追蹤（觸發照記、不計分），樣本足夠且期望值實證轉正才自動納入計分；轉負會退回觀察區。`;
   const list = Object.entries(stats)
     .map(([id, s]) => ({ id, name: stratMeta[id]?.name || id, desc: stratMeta[id]?.desc || "", ...s }))
     .sort((a, b) => (b.weight || 0) - (a.weight || 0) || (b.win_rate || 0) - (a.win_rate || 0));
@@ -947,14 +950,14 @@ function renderStrategies() {
       data: {
         labels: list.map((s) => s.name),
         datasets: [{ label: "勝率 %", data: list.map((s) => s.win_rate ?? 0),
-          backgroundColor: list.map((s) => (s.enabled ? "#f5c04ecc" : "#4a5468cc")) }],
+          backgroundColor: list.map((s) => (s.enabled ? "#ffc85ccc" : "#5a64a0cc")) }],
       },
       options: {
         indexAxis: "y", responsive: true, maintainAspectRatio: false,
         plugins: { legend: { display: false } },
         scales: {
-          x: { max: 100, ticks: { color: "#5b6675" }, grid: { color: "#1c2330" } },
-          y: { ticks: { color: "#93a4b8", font: { size: 11 } }, grid: { display: false } },
+          x: { max: 100, ticks: { color: "#a3a8d4" }, grid: { color: "#343d6e" } },
+          y: { ticks: { color: "#b9bce0", font: { size: 11 } }, grid: { display: false } },
         },
       },
     });
@@ -1029,7 +1032,7 @@ function swingSignalCard(s, rules, tier) {
   const ex = s.rules || rules.exit;
   const taken = s.taken;
   const badge = s.blocked ? `<span class="badge off">🚧 斷路器暫停</span>`
-    : taken ? `<span class="badge taken">✅ 建議進場</span>` : `<span class="badge wait">候補（槽位已滿）</span>`;
+    : taken ? `<span class="badge taken">建議進場</span>` : `<span class="badge wait">候補（槽位已滿）</span>`;
   return `<div class="card${taken ? "" : " dim"}">
     <div class="head"><span class="rank">#${s.rank}</span><span class="code">${s.code}</span><span class="name">${s.name}</span>
       <span class="mkt">${s.market === "tpex" ? "上櫃" : "上市"}</span>${tierBadge(tier)}${badge}</div>
@@ -1045,7 +1048,7 @@ function swingSignalCard(s, rules, tier) {
       <div><div class="lb">參考停損（−${ex.stop_pct}%）</div><div class="v sl">${fmt2(s.ref_stop)}</div></div>
       <div><div class="lb">${ex.lock_trail_pct ? "參考鎖利地板" : "參考停利"}（+${s.ref_target_pct ?? ex.target_pct}%）</div><div class="v tp">${fmt2(s.ref_target)}</div></div>
     </div>
-    <div class="exit-rule">📋 執行：隔日 09:00 <b>開盤市價買進</b>；開盤價 ≥ <b>${fmt2(s.limit_up_next)}</b>（漲停）即<b>放棄</b>。
+    <div class="exit-rule">執行：隔日 09:00 <b>開盤市價買進</b>；開盤價 ≥ <b>${fmt2(s.limit_up_next)}</b>（漲停）即<b>放棄</b>。
       ${swingExitText(ex, s.ref_target_pct)}
       <span class="muted">參考價以今日收盤推算，實際以成交價為準。</span></div>
   </div>`;
@@ -1059,7 +1062,7 @@ function swingCandList(cands, tier, G) {
     <td data-v="${s.close}">${fmt2(s.close)}</td><td data-v="${s.chg_pct ?? ""}" class="${signCls(s.chg_pct)}">${pctTxt(s.chg_pct)}</td>
     <td data-v="${s.drawdown_pct ?? ""}">${s.drawdown_pct == null ? "–" : "−" + Number(s.drawdown_pct).toFixed(1) + "%"}</td><td data-v="${s.drop5_pct ?? ""}">${pctTxt(s.drop5_pct, 1)}</td>
     <td data-v="${s.vol_ratio ?? ""}">${s.vol_ratio != null ? Number(s.vol_ratio).toFixed(1) : "–"}</td><td data-v="${s.score ?? ""}">${s.score ?? "–"}</td></tr>`).join("");
-  return `<details class="cand-list"><summary>📋 候補 ${cands.length} 檔（${why}，未進場；點開看精簡清單）</summary>
+  return `<details class="cand-list"><summary>候補 ${cands.length} 檔（${why}，未進場；點開看精簡清單）</summary>
     <div class="tbl-wrap"><table class="trades sortable"><thead><tr><th class="lf" data-sort="num" data-first="asc">#</th><th class="lf" data-sort="text">股票／型態</th><th data-sort="num">收盤</th><th data-sort="num">漲跌</th><th data-sort="num">離 60 日高</th><th data-sort="num">5 日</th><th data-sort="num" data-first="asc">量比</th><th data-sort="num">綜合分</th></tr></thead>
     <tbody>${rows}</tbody></table></div></details>`;
 }
@@ -1245,7 +1248,7 @@ function swingStatCards(st, extra = "") {
 function swingIdleHtml(I) {
   // 閒置資金停泊（2026-12-15 採納）：閘門沒開時，反彈單以外的資金放 0050；0050 收盤跌破半年線改現金、站回再買
   if (!I) return "";
-  const head = `<h3 class="swing-h3">🅿️ 0050／現金停泊（波段資金的 ${I.share_pct ?? 100}%）</h3>`;
+  const head = `<h3 class="swing-h3">0050／現金停泊（波段資金的 ${I.share_pct ?? 100}%）</h3>`;
   if (I.state !== "park" && I.state !== "cash") return head + `<div class="notice small">${I.etf} 資料未滿 ${I.ma_days} 日，暫時無法判斷半年線，閒置資金先放現金。</div>`;
   const park = I.state === "park", R = I.record || {};
   const d5 = (s) => (s ? s.slice(5).replace("-", "/") : "–");
@@ -1253,13 +1256,12 @@ function swingIdleHtml(I) {
     : I.since === R.from ? `${d5(I.since)} 起（可計算起點）` : `${d5(I.since)} 收盤${park ? "站上" : "跌破"}後至今`;
   const pct2 = (v) => `${Number(v).toFixed(2)}%`;
   const stats = `<div class="stat-row">
-    <div class="stat${park ? " gauge-open" : ""}"><div class="lb">現在放哪裡（${d5(I.date)} 收盤判斷）</div><div class="v">${park ? `🅿️ 停泊 ${I.etf}` : "💵 放現金"}</div><div class="note">${since}</div></div>
+    <div class="stat${park ? " gauge-open" : ""}"><div class="lb">現在放哪裡（${d5(I.date)} 收盤判斷）</div><div class="v">${park ? `停泊 ${I.etf}` : "放現金"}</div><div class="note">${since}</div></div>
     <div class="stat"><div class="lb">${I.etf} 收盤／半年線</div><div class="v">${fmt2(I.close)} <span class="px-sub">／ ${fmt2(I.ma)}</span></div><div class="note">半年線＝${I.ma_days} 日均線（未還原收盤，同一般看盤軟體）</div></div>
     <div class="stat"><div class="lb">距半年線</div><div class="v ${signCls(I.dist_pct)}">${pctTxt(I.dist_pct)}</div><div class="note">${park ? "收盤跌破就改放現金" : "收盤站上就買回 " + I.etf}</div></div>
     <div class="stat"><div class="lb">停泊期間 ${I.etf} 報酬（${I.adopted ? d5(I.adopted) + " 前為回算" : "回算"}）</div><div class="v ${signCls(R.park_ret_pct)}">${pctTxt(R.park_ret_pct, 1)}</div><div class="note">${R.bh_from ? `同期一直抱 ${I.etf}：<span class="${signCls(R.bh_ret_pct)}">${pctTxt(R.bh_ret_pct, 1)}</span><br>` : ""}${d5(R.bh_from || R.from)} 起・切換 ${R.n_switches} 次</div></div>
   </div>`;
-  const icon = I.changed ? (park ? "🟢" : "🔴") : "📋";
-  const acts = `<div class="notice">${icon} <b>下一交易日開盤要做</b>：
+    const acts = `<div class="notice"><b>下一交易日開盤要做</b>：
     <ul class="idle-acts">${(I.actions || []).map((a) => `<li>${a.text}</li>`).join("")}</ul>
     <span class="small muted">反彈單每筆用總資金 ${I.position_pct}%（總資金＝現金＋停泊的 ${I.etf}＋持倉市值）。切換成本：買進手續費 ${pct2(I.fee_pct)}、賣出手續費 ${pct2(I.fee_pct)}＋ETF 證交稅 ${pct2(I.tax_pct)}。</span></div>`;
   const perRows = (I.periods || []).map((p) => `<tr>
@@ -1271,7 +1273,7 @@ function swingIdleHtml(I) {
       <td data-v="${p.net_pct}"><b class="${signCls(p.net_pct)}">${pctTxt(p.net_pct)}</b></td></tr>`).join("");
   const swRows = (I.switches || []).map((s) => `<tr>
       <td class="lf" data-v="${s.date}">${s.date}${s.live ? "" : ` <span class="muted">回算</span>`}</td>
-      <td>${s.to === "park" ? "🟢 站上 → 隔天買 " + I.etf : "🔴 跌破 → 隔天賣出改現金"}</td>
+      <td>${s.to === "park" ? "站上 → 隔天買 " + I.etf : "跌破 → 隔天賣出改現金"}</td>
       <td data-v="${s.close}">${fmt2(s.close)}</td><td data-v="${s.ma}">${fmt2(s.ma)}</td>
       <td data-v="${s.dist_pct}" class="${signCls(s.dist_pct)}">${pctTxt(s.dist_pct)}</td></tr>`).join("");
   const log = `<details class="day-block">
@@ -1285,6 +1287,18 @@ function swingIdleHtml(I) {
   </details>`;
   return head + stats + acts + log;
 }
+function swingHeroHtml(sw, takenN) {
+  // 第一眼：三塊資金下一個開盤各要不要動
+  const v = DB.revenue, I = sw.idle, g = sw.gauge, nP = (sw.positions || []).length;
+  const reb = v?.actions?.kind === "rebalance", open = sw.today.state === "open" && takenN > 0, sw2 = !!I?.changed;
+  const lock = (sw.positions || []).some((p) => p.lock), todo = [reb, sw2, open || lock].filter(Boolean).length;
+  const tile = (go, on, lb, t, note) => `<button type="button" class="sleeve${on ? " todo" : ""}" data-go="${go}"><span class="lb">${lb}</span><b>${t}</b><span class="note">${note}</span></button>`;
+  return `<header class="hero mini h-swing"><div class="hero-in"><p class="eyebrow">依 ${md(g.date)} 收盤資料，下一個開盤要做的事</p>
+    <h2>${todo ? `波段有 ${todo} 件事要做` : "波段續抱，不用動作"}</h2>
+    <div class="sleeves">${v?.targets?.length ? tile("swingRevenue", reb, `營收組合，資金 ${v.share_pct}%`, reb ? `賣 ${v.actions.sell.length} 檔、買 ${v.actions.buy.length} 檔` : "續抱", `下次換股約 ${md(v.next_rebalance)}`) : ""}
+      ${I && (I.state === "park" || I.state === "cash") ? tile("swingIdle", sw2, `停泊，資金 ${I.share_pct ?? 100}%`, sw2 ? (I.state === "park" ? `買進 ${I.etf}` : `賣出 ${I.etf}`) : I.state === "park" ? `續抱 ${I.etf}` : "放現金", `${I.etf} 距半年線 ${pctTxt(I.dist_pct)}`) : ""}
+      ${tile("swingGateSec", open || lock, "崩跌反彈單", open ? `買進 ${takenN} 檔` : lock ? "有部位要出場" : nP ? `持有 ${nP} 檔` : g.state === "warn" ? "接近開啟" : "待命", open ? "開盤市價買進" : "平均一年約一次")}</div></div></header>`;
+}
 function renderSwing() {
   const sw = DB.swing;
   const gauge = $("#swingGauge"), todayBox = $("#swingToday"), posBox = $("#swingPositions");
@@ -1295,7 +1309,7 @@ function renderSwing() {
     return;
   }
   const g = sw.gauge, R = sw.rules, G = R.gate, EX = R.exit;
-  const meta = { open: ["🟢", "閘門開啟", "open"], warn: ["🟡", "預警", "warn"], idle: ["⚪", "待命", "idle"], na: ["–", "資料不足", "idle"] };
+  const meta = { open: ["", "閘門開啟", "open"], warn: ["", "預警", "warn"], idle: ["", "待命", "idle"], na: ["", "資料不足", "idle"] };
   const [ico, txt, cls] = meta[g.state] || meta.na;
   gauge.innerHTML = `
     <div class="stat"><div class="lb">等權 5 日報酬</div><div class="v ${signCls(g.mkt5)}">${pctTxt(g.mkt5)}</div></div>
@@ -1313,13 +1327,13 @@ function renderSwing() {
       data: {
         labels: H.map((h) => h.date.slice(5)),
         datasets: [
-          { label: "等權 5 日報酬 %", data: H.map((h) => h.mkt5), borderColor: "#4da3ff", backgroundColor: "rgba(77,163,255,.15)", fill: true, tension: .25, pointRadius: H.map((h) => (h.state === "open" ? 4 : 0)), pointBackgroundColor: "#2ecc71" },
-          { label: G.t1_enabled === false ? `T2 門檻 ${G.mkt5_le_rebound}%（且當日 ≥ +${G.rebound_day_ge}%）` : `T1 門檻 ${G.mkt5_le}%`, data: H.map(() => (G.t1_enabled === false ? G.mkt5_le_rebound : G.mkt5_le)), borderColor: "rgba(255,93,82,.8)", borderDash: [6, 4], pointRadius: 0, borderWidth: 1 },
-          { label: `預警 ${G.warn_mkt5_le}%`, data: H.map(() => G.warn_mkt5_le), borderColor: "rgba(245,192,78,.8)", borderDash: [4, 4], pointRadius: 0, borderWidth: 1 },
+          { label: "等權 5 日報酬 %", data: H.map((h) => h.mkt5), borderColor: "#8fbeff", backgroundColor: "rgba(125,180,255,.15)", fill: true, tension: .25, pointRadius: H.map((h) => (h.state === "open" ? 4 : 0)), pointBackgroundColor: "#5bd9a6" },
+          { label: G.t1_enabled === false ? `T2 門檻 ${G.mkt5_le_rebound}%（且當日 ≥ +${G.rebound_day_ge}%）` : `T1 門檻 ${G.mkt5_le}%`, data: H.map(() => (G.t1_enabled === false ? G.mkt5_le_rebound : G.mkt5_le)), borderColor: "rgba(255,122,122,.8)", borderDash: [6, 4], pointRadius: 0, borderWidth: 1 },
+          { label: `預警 ${G.warn_mkt5_le}%`, data: H.map(() => G.warn_mkt5_le), borderColor: "rgba(255,200,92,.8)", borderDash: [4, 4], pointRadius: 0, borderWidth: 1 },
         ],
       },
-      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: "#93a4b8", boxWidth: 10 } } },
-        scales: { x: { ticks: { color: "#93a4b8", maxTicksLimit: 8 }, grid: { color: "#2a3342" } }, y: { ticks: { color: "#93a4b8" }, grid: { color: "#2a3342" } } } },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: "#b9bce0", boxWidth: 10 } } },
+        scales: { x: { ticks: { color: "#b9bce0", maxTicksLimit: 8 }, grid: { color: "#343d6e" } }, y: { ticks: { color: "#b9bce0" }, grid: { color: "#343d6e" } } } },
     });
   });
 
@@ -1332,19 +1346,21 @@ function renderSwing() {
     ? `閘門規則：等權 5 日報酬 ≤ ${G.mkt5_le_rebound}% 且當日 ≥ +${G.rebound_day_ge}%（反彈確認日）${G.t2_setups?.length ? `，只買「${G.t2_setups.map((k) => (R.setups[k] || {}).name || k).join("／")}」` : ""}。`
     : `閘門規則：等權 5 日報酬 ≤ ${G.mkt5_le}%（T1 深跌），或 ≤ ${G.mkt5_le_rebound}% 且當日 ≥ +${G.rebound_day_ge}%（T2 反彈確認）${t1Note}。`;
   if (T.state === "open") {
-    todayBox.innerHTML = `<div class="notice">🟢 <b>${T.date} 閘門開啟（${T.tier === "T2" ? "T2 反彈確認日" : "T1 深跌"}）</b>：以下為<b>隔日開盤市價買進</b>的波段建議單，
+    todayBox.innerHTML = `<div class="notice"><b>${T.date} 閘門開啟（${T.tier === "T2" ? "T2 反彈確認日" : "T1 深跌"}）</b>：以下為<b>隔日開盤市價買進</b>的波段建議單，
       共 ${T.signals.length} 檔，依<b>綜合分</b>（離 60 日高深度／低量比／成交值，同日分位數加權）排序，取前 ${takenN} 檔（槽位上限 ${g.cap_today}${T.tier === "T2" && g.cap_today > g.max_positions ? `，反彈確認日由 ${g.max_positions} 擴大` : ""}${T.tier === "T1" && T.t1_cap ? `；T1 日新進場上限 ${T.t1_cap} 檔` : ""}，已用 ${g.open_positions}），其餘候補。
       ${T.breaker ? `<br>🚧 斷路器：本事件最近兩批進場多數停損${R.breaker.block_entries ? "，已暫停 T1 新單" : "（僅提醒，未阻擋）"}。` : ""}
       <br><span class="small">${gateRule}</span></div>
       <div class="cards">${T.signals.filter((s) => s.taken || s.blocked).map((s) => swingSignalCard(s, R, T.tier)).join("")}</div>
       ${swingCandList(T.signals.filter((s) => !s.taken && !s.blocked), T.tier, G)}`;
   } else {
-    const warn = T.state === "warn" ? `🟡 <b>預警</b>：等權 5 日已跌 ${pctTxt(g.mkt5)}，接近閘門。` : "";
+    const warn = T.state === "warn" ? `<b>預警</b>：等權 5 日已跌 ${pctTxt(g.mkt5)}，接近閘門。` : "";
     const idleTxt = sw.idle && (sw.idle.state === "park" || sw.idle.state === "cash")
-      ? `<br>🅿️ 停泊部分：<b>${sw.idle.state === "park" ? `停泊 ${sw.idle.etf}` : "放現金"}</b>（${sw.idle.etf} ${sw.idle.state === "park" ? "在" : "跌破"}半年線${sw.idle.changed ? "，今天剛切換" : ""}；見下方）` : "";
-    todayBox.innerHTML = `<div class="notice">${warn || "⚪ <b>待命</b>：閘門未開啟，今日沒有波段建議單。"}
+      ? `<br>停泊部分：<b>${sw.idle.state === "park" ? `停泊 ${sw.idle.etf}` : "放現金"}</b>（${sw.idle.etf} ${sw.idle.state === "park" ? "在" : "跌破"}半年線${sw.idle.changed ? "，今天剛切換" : ""}；見下方）` : "";
+    todayBox.innerHTML = `<div class="notice">${warn || "<b>待命</b>：閘門未開啟，今日沒有波段建議單。"}
       反彈單只在市場急跌後的反彈日出（平均一年約一次）。平時資金一半放月營收動能組合、一半停泊 0050 或現金。${idleTxt}<br><span class="small">${gateRule}</span></div>`;
   }
+  $("#swingHero").innerHTML = swingHeroHtml(sw, takenN);
+  document.querySelectorAll("#swingHero .sleeve").forEach((b) => b.addEventListener("click", () => document.getElementById(b.dataset.go).scrollIntoView({ behavior: "smooth", block: "start" })));
   $("#swingRevenue").innerHTML = swingRevenueHtml(DB.revenue);
   $("#swingIdle").innerHTML = swingIdleHtml(sw.idle);
 
@@ -1352,7 +1368,7 @@ function renderSwing() {
   const P = sw.positions || [];
   $("#navTodayCnt").textContent = T.state === "open" ? String(takenN) : "";
   $("#navPosCnt").textContent = P.length ? String(P.length) : "";
-  posBox.innerHTML = `<h3 class="swing-h3">📌 模擬持倉（${P.length}/${g.max_positions}）</h3>${swingFreshHtml(sw)}` +
+  posBox.innerHTML = `<h3 class="swing-h3">模擬持倉（${P.length}/${g.max_positions}）</h3>${swingFreshHtml(sw)}` +
     (P.length ? swingPositionsTable(P, EX) : `<div class="notice small">目前無持倉。</div>`);
 
   // 總覽與事件
@@ -1363,7 +1379,7 @@ function renderSwing() {
   const split = tierSplitHtml(S.by_tier);
   $("#swingTierSplit").hidden = !split;
   $("#swingTierSplit").innerHTML = split ? `<b>依進場日層級</b>（T1＝深跌日、T2＝反彈確認日；滑過徽章看說明）<br>${split}
-    <div class="muted" style="margin-top:4px">💡 表格表頭可點擊排序（再點一次反向）。綜合分為建議當時的分數；標「≈」者為 2026-10-20 綜合分上線前的訊號（當時依離 60 日高深度排序），以現行公式回算供對照。</div>` : "";
+    <div class="muted" style="margin-top:4px">表格表頭可點擊排序（再點一次反向）。綜合分為建議當時的分數；標「≈」者為 2026-10-20 綜合分上線前的訊號（當時依離 60 日高深度排序），以現行公式回算供對照。</div>` : "";
   const EV = sw.events || [];
   evBox.innerHTML = EV.length ? EV.map((e, i) => {
     const st = e.stats || {};
@@ -1402,9 +1418,11 @@ function renderSwing() {
 /* ---------- 開盤書（當沖主名單，2026-12-22 採納） ---------- */
 // 研究依據 docs/structure_research_2026-12-22.md：高波動流動股「開盤→收盤」2012～2026 每年都是負的 → 放空為主；
 // 只有隔夜美股大跌的恐慌開盤才做多。進場＝開盤價、出場＝停損或收盤，沒有盤中判斷。
-const OPEN_MODE = {
-  short: ["🔻", "今天做：開盤放空", "收盤前回補"], long: ["🔺", "今天做：恐慌開盤做多", "收盤前賣出"],
-  none: ["⏸", "今天不做當沖", "隔夜美股跌 2～3%，兩邊都沒有優勢"], pending: ["🌙", "方向待定", "清晨 05:10 起，美股收盤後確定"],
+const OPEN_MODE = {   // [主標, 說明]
+  short: ["今天做：開盤放空", (R) => `名單前 ${R.max_exec} 檔，收盤前全部補回。今天若休市就不用做。`],
+  long: ["今天做：開盤做多", (R) => `恐慌開盤，買名單前 ${R.max_exec} 檔，收盤前全部賣出。今天若休市就不用做。`],
+  none: ["今天不做當沖", () => "隔夜美股跌 2～3%，放空和做多都沒有優勢。"],
+  pending: ["等清晨定方向", () => "平日清晨 05:10 起，美股收盤後更新。過去 11 年約九成的日子是放空，可以先看名單。"],
 };
 const pct1 = (v) => (v == null ? "–" : `${v > 0 ? "+" : ""}${Number(v).toFixed(1)}%`);
 let openView = null;   // 使用者切換查看的名單（short/long）
@@ -1412,69 +1430,81 @@ function openWorst(p, lots) {
   // 觸停損時的最壞虧損（依使用者折數與張數）
   return -sideNet(p.side, p.close, p.ref_stop, lots).net;
 }
-function openRowsHtml(list) {
-  const rows = list.map((p) => {
-    const why = p.side === "short"
-      ? `昨日盤中 ${pct1(p.o2c1_pct)}・近 20 日隔夜均 ${pct1(p.on20_pct)}・量比 ${p.volr ?? "–"}`
-      : `昨日 ${pct1(p.chg_pct)}・量比 ${p.volr ?? "–"}`;
-    const band = p.side === "short" ? `<b>${fmt2(p.open_min)}</b> ～ <b>${fmt2(p.open_max)}</b>` : `≤ <b>${fmt2(p.open_max)}</b>`;
-    return `<tr>
-      <td class="lf sticky-col" data-v="${p.rank}"><span class="rank">${p.rank}</span> <b>${p.code}</b> ${p.name}<div class="plan muted">${p.market === "tpex" ? "上櫃" : "上市"}・昨收 ${fmt2(p.close)}（${pct1(p.chg_pct)}）</div></td>
-      <td data-v="${p.open_max}">${band}<div class="plan muted show-sm">平盤開出停損 ${fmt2(p.ref_stop)}</div></td>
-      <td data-v="${p.ref_stop}" class="hide-sm ${p.side === "short" ? "up" : "down"}"><b>${fmt2(p.ref_stop)}</b></td>
-      <td data-v="${openWorst(p, settings.lots)}">−${fmt(openWorst(p, settings.lots))}</td>
-      <td class="lf muted small" data-v="${p.score}">${why}</td></tr>`;
-  }).join("");
+function openRowsHtml(list, R, fitSet, limit) {
   const S = list[0]?.side === "long" ? "買" : "放空";
-  return `<div class="tbl-wrap"><table class="trades sortable open-table"><thead><tr><th class="lf sticky-col" data-sort="num" data-first="asc">名次／股票</th>
-    <th data-sort="num">可${S}的開盤價</th><th class="hide-sm" data-sort="num">停損（開在平盤時）</th><th data-sort="num">${settings.lots} 張停損約</th><th class="lf" data-sort="num">入選依據</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  const rows = list.map((p, i) => {
+    const isS = p.side === "short", w = openWorst(p, settings.lots);
+    const why = isS
+      ? `昨日盤中 ${pct1(p.o2c1_pct)}，近 20 日隔夜平均 ${pct1(p.on20_pct)}，量比 ${p.volr ?? "–"}`
+      : `昨日 ${pct1(p.chg_pct)}，量比 ${p.volr ?? "–"}`;
+    const band = isS ? `${fmt2(p.open_min)}～${fmt2(p.open_max)}` : `${fmt2(p.open_max)} 以下`;
+    return `<tr class="${i < R.max_exec ? "in" : ""}${i === R.max_exec - 1 ? " cut" : ""}">
+      <td class="c-name" data-v="${p.rank}"><div class="stock"><span class="rk">${p.rank}</span><div><span class="nm">${p.name}</span> ${p.code}${fitSet.has(p.code) ? ` <span class="badge fit" title="依名次累計，全部停損也不超過你的每日虧損上限">日限內</span>` : ""}<div class="plan muted">${p.market === "tpex" ? "上櫃" : "上市"}，昨收 ${fmt2(p.close)}（<span class="${signCls(p.chg_pct)}">${pct1(p.chg_pct)}</span>）</div></div></div></td>
+      <td class="c-band" data-l="可${S}的開盤價" data-v="${p.open_max}"><span class="big">${band}</span></td>
+      <td data-l="停損（平盤開出時）" data-v="${p.ref_stop}"><span class="big">${fmt2(p.ref_stop)}</span></td>
+      <td data-l="${settings.lots} 張停損約虧" data-v="${w}"><span class="big">${fmt(w)}</span>${limit > 0 ? `<div class="lossbar" title="滿格＝每日虧損上限 ${fmt(limit)}"><i class="${w > limit ? "over" : ""}" style="width:${Math.min(100, w / limit * 100).toFixed(0)}%"></i></div>` : ""}</td>
+      <td class="why" data-l="入選依據" data-v="${p.score}">${why}</td></tr>`;
+  }).join("");
+  return `<div class="open-list"><table class="trades sortable open-table"><thead><tr><th data-sort="num" data-first="asc">名次</th>
+    <th data-sort="num">可${S}的開盤價</th><th data-sort="num">停損</th><th data-sort="num">${settings.lots} 張約虧</th><th class="lf" data-sort="num">入選依據</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+/* 隔夜美股刻度：三個區間寬 1:1:2，指針位置依門檻內插 */
+function openGaugeHtml(o, mode) {
+  const R = o.rules, lo = R.long_overnight_le, hi = R.short_overnight_gt, known = mode !== "pending" && o.w != null;
+  const pos = !known ? 0 : o.w <= lo ? 25 - (lo - o.w) / 2 * 25 : o.w <= hi ? 25 + (o.w - lo) / (hi - lo) * 25 : 50 + (o.w - hi) / 4 * 50;
+  const z = (k, a, b) => `<div class="${known && mode === k ? "on" : ""}">${a}<b>${b}</b></div>`;
+  return `<div class="g"><div class="g-head"><b>隔夜美股加權</b><span>${!known ? "清晨更新" : o.overnight?.holiday ? "美股休市，視為 0" : `費半 ${pct1(o.overnight?.sox)}`}</span></div>
+    <div class="zones"${known ? "" : ' style="margin-top:12px"'}>${known ? `<span class="mk" style="left:${Math.max(11, Math.min(89, pos)).toFixed(1)}%">${pctTxt(o.w)}</span>` : ""}
+      ${z("long", `≤ ${lo}%`, "做多")}${z("none", `${lo}～${hi}%`, "不做")}${z("short", `&gt; ${hi}%`, `放空前 ${R.max_exec} 檔`)}</div></div>`;
 }
 function renderOpening() {
   const o = DB.opening, box = $("#openingBox");
   if (!o) { box.innerHTML = ""; $("#legacyPicks").open = true; $("#legacyReview").open = true; return; }
-  const R = o.rules, decided = o.mode === "short" || o.mode === "long";
-  const side = openView || (decided ? o.mode : "short"), list = o[side] || [], isS = side === "short";
-  const [ico, title, sub] = OPEN_MODE[o.mode] || OPEN_MODE.pending;
+  const R = o.rules, dawn = o.dawn_at || "";
+  // 方向只對定案當天有效：遇休市或週末，過了那天就等下個交易日清晨重算
+  const todayTw = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+  const stale = !!dawn && dawn.slice(0, 10) < todayTw, mode = stale ? "pending" : (OPEN_MODE[o.mode] ? o.mode : "pending");
+  const decided = mode === "short" || mode === "long";
+  const side = openView || (decided ? mode : "short"), list = o[side] || [], isS = side === "short";
+  const [title, sub] = OPEN_MODE[mode];
   const rk = riskParams(), top = list.slice(0, R.max_exec), worst = top.reduce((s, p) => s + openWorst(p, settings.lots), 0);
-  let bud = rk.daily_loss_limit, fit = 0;
-  top.forEach((p) => { const w = openWorst(p, settings.lots); if (w <= bud) { bud -= w; fit++; } });
-  const onTxt = o.w != null
-    ? `隔夜美股加權 <b class="${signCls(o.w)}">${pctTxt(o.w)}</b>${o.overnight?.holiday ? "（美股休市，視為 0）" : `（費半 ${o.overnight?.sox ?? "–"}%）`}${o.dawn_at ? `・${o.dawn_at.slice(5, 16).replace("T", " ")} 確定` : ""}`
-    : `美股收盤前還不知道方向。過去 11 年約九成的日子是放空。`;
-  const late = o.dawn_late ? `<div class="risk-line warn">⚠️ 這次方向在開盤後才更新（排程延遲），請不要拿來回推早上的決策。</div>` : "";
-  const rule = `<table class="mini-rule"><tr class="${o.mode === "short" ? "on" : ""}"><td>隔夜 &gt; ${R.short_overnight_gt}%</td><td>🔻 放空前 ${R.max_exec} 檔</td></tr>
-    <tr class="${o.mode === "none" ? "on" : ""}"><td>${R.long_overnight_le}% ～ ${R.short_overnight_gt}%</td><td>⏸ 不做</td></tr>
-    <tr class="${o.mode === "long" ? "on" : ""}"><td>隔夜 ≤ ${R.long_overnight_le}%</td><td>🔺 做多前 ${R.max_exec} 檔</td></tr></table>`;
+  let bud = rk.daily_loss_limit; const fitSet = new Set();
+  if (rk.enabled) top.forEach((p) => { const w = openWorst(p, settings.lots); if (w <= bud) { bud -= w; fitSet.add(p.code); } });
+  const eyebrow = mode === "pending" ? (stale ? `${md(dawn)} 的方向已過期，下個交易日清晨重算` : `依 ${md(o.generated_on)} 收盤資料`)
+    : `${md(dawn)} ${dawn.slice(11, 16)} 定案，依 ${md(o.generated_on)} 收盤資料`;
   const steps = isS
-    ? [`08:55 看試撮價，09:00 看開盤價：只做開在<b>「可放空的開盤價」區間內</b>的股票（昨收～昨收 +${R.gap_hi_pct}%）。`,
-       `依名次由上往下，前 <b>${R.max_exec} 檔</b>符合的開盤就放空（現股當沖先賣）；不符合的跳過，由下一名遞補。`,
-       `成交後馬上掛停損：<b>成交價 ×${(1 + R.stop_pct / 100).toFixed(2)}</b>。不設停利。`,
-       `沒停損的，<b>13:25 掛漲停價回補</b>（收盤集合競價）。當沖空單一定要當天補回。`]
-    : [`09:00 開盤依名次買進前 <b>${R.max_exec} 檔</b>（開盤漲停的跳過）。`, `成交後馬上掛停損：<b>成交價 ×${(1 - R.stop_pct / 100).toFixed(2)}</b>。不設停利。`,
-       `沒停損的，<b>13:25 掛跌停價賣出</b>（收盤集合競價）。`];
-  const st = o.stats || {}, L = st.live || {}, B = st.backfill || {};
+    ? [["08:55", "先看試撮價，心裡有個底。"],
+       ["09:00", `依名次放空 <b>${R.max_exec} 檔</b>（現股當沖先賣）。只做開在區間內的（昨收～昨收 +${R.gap_hi_pct}%），不符合就換下一名。`],
+       ["成交後", `馬上掛停損：<b>成交價 × ${(1 + R.stop_pct / 100).toFixed(2)}</b>。不設停利。`],
+       ["13:25", `還沒停損的，<b>掛漲停價補回</b>，會以收盤價成交。空單當天一定要補完。`]]
+    : [["09:00", `依名次買進 <b>${R.max_exec} 檔</b>。開盤漲停的跳過。`],
+       ["成交後", `馬上掛停損：<b>成交價 × ${(1 - R.stop_pct / 100).toFixed(2)}</b>。不設停利。`],
+       ["13:25", `還沒停損的，<b>掛跌停價賣出</b>，會以收盤價成交。`]];
+  const st = o.stats || {}, L = st.live || {}, B = st.backfill || {}, T20 = st.last20 || {};
   const cell = (lb, v, note, cls = "") => `<div class="stat"><div class="lb">${lb}</div><div class="v ${cls}">${v}</div><div class="note">${note}</div></div>`;
-  box.innerHTML = `<div class="open-grid"><div class="open-side">
-      <div class="open-mode ${o.mode}"><div class="big">${ico} ${title}</div><div class="sub">${sub}</div><div class="on">${onTxt}</div>${rule}</div>${late}
-      <div class="notice"><b>${isS ? "放空" : "做多"}步驟</b><ol class="steps">${steps.map((s) => `<li>${s}</li>`).join("")}</ol>
-        <div class="risk-line ${worst > rk.daily_loss_limit ? "warn" : "ok"}">🛡️ 前 ${top.length} 檔各 ${settings.lots} 張、全部停損約 <b>−${fmt(worst)}</b>。${rk.enabled ? `你的日限 −${fmt(rk.daily_loss_limit)}，依名次約只能做 <b>${fit}</b> 檔。` : ""}</div></div>
-      <div class="stat-row open-stats">
-        ${cell("上線後（" + R.adopted.slice(5).replace("-", "/") + " 起）", L.n ? `${signTxt(L.net)}${fmt(L.net)}` : "累積中", L.n ? `${L.n} 筆・每筆 ${pctTxt(L.avg_ret_pct)}` : "第一筆復盤後顯示", L.n ? signCls(L.net) : "")}
-        ${cell("2026 回算（官方行情）", `${signTxt(B.net)}${fmt(B.net)}`, `${B.n} 筆・每筆 ${pctTxt(B.avg_ret_pct)}・各 1 張`, signCls(B.net))}
-        ${cell("2015～2026 研究", "+0.39%／筆", "樣本外、扣成本；12 年都賺，近兩年約 +0.16%", "up")}
-      </div></div>
-    <div class="open-main">
-      <div class="sec-head"><h3 class="swing-h3">${isS ? "🔻 放空名單" : "🔺 恐慌開盤做多名單"}<span class="muted small">　${o.generated_on} 收盤後產生，適用下一交易日</span></h3>
-        <div class="seg" role="group" aria-label="切換名單"><button type="button" data-side="short" class="${isS ? "active" : ""}">放空 ${o.short.length}</button><button type="button" data-side="long" class="${isS ? "" : "active"}">做多 ${o.long.length}</button></div></div>
-      ${decided && side !== o.mode ? `<div class="risk-line block">🛑 這不是今天的方向，僅供查看。</div>` : ""}
-      ${openRowsHtml(list)}
-      <div class="notice small">已排除處置股、注意股、不可當沖／暫停先賣後買、ETF，以及 1 張停損就超過日限的高價股。排序依據：昨天盤中漲越多、近 20 日越常開高的股票，隔天開盤後越容易回吐；昨天漲停的排到最後（容易再鎖漲停、補不回來）。</div>
+  const money = (x) => `${signTxt(x)}${fmt(x)}`;
+  box.innerHTML = `<header class="hero"><div class="hero-in hero-2"><div><p class="eyebrow">${eyebrow}</p><h2>${title}</h2><p>${sub(R)}</p></div>${openGaugeHtml(o, mode)}</div></header>
+    ${o.dawn_late && !stale ? `<div class="risk-line warn">${ic("alert")}這次方向在開盤後才更新（排程延遲），請不要拿來回推早上的決策。</div>` : ""}
+    ${mode === "none" ? "" : `<ol class="day"${isS ? "" : ' style="--n:3"'}>${steps.map(([t, x]) => `<li><span class="t">${t}</span><p>${x}</p></li>`).join("")}</ol>`}
+    <div class="open-body"><div class="open-main">
+      <div class="sec-head"><h3 class="swing-h3">${isS ? "放空名單" : "恐慌開盤做多名單"}</h3>
+        <div class="seg" role="group" aria-label="切換名單"><button type="button" data-side="short" aria-pressed="${isS}" class="${isS ? "active" : ""}">放空 ${o.short.length}</button><button type="button" data-side="long" aria-pressed="${!isS}" class="${isS ? "" : "active"}">做多 ${o.long.length}</button></div></div>
+      ${mode === "none" ? `<div class="risk-line block">${ic("pause")}今天不做，名單只供查看。</div>` : decided && side !== mode ? `<div class="risk-line block">${ic("alert")}這不是今天的方向，只供查看。</div>` : ""}
+      <div class="risk-line ${worst > rk.daily_loss_limit ? "warn" : "ok"}" style="margin-bottom:12px">${ic("shield")}前 ${top.length} 檔各 ${settings.lots} 張，全部停損約虧 <b>${fmt(worst)}</b> 元。${rk.enabled ? `你的每日上限是 ${fmt(rk.daily_loss_limit)} 元，依名次約做得下 <b>${fitSet.size}</b> 檔，已標「日限內」。` : ""}</div>
+      ${openRowsHtml(list, R, fitSet, rk.enabled ? rk.daily_loss_limit : 0)}
+      <div class="notice small" style="margin-top:12px">黃底名次是前 ${R.max_exec} 檔，其餘遞補。已排除處置股、注意股、不可當沖或暫停先賣後買的股票、ETF，以及 1 張停損就超過日限的高價股。昨天盤中漲越多、近 20 日越常開高的排越前面，這類股票開盤後較容易回吐。昨天漲停的排最後，因為可能再鎖漲停、補不回來。</div>
+    </div>
+    <div class="stat-row open-stats">
+        ${cell(`上線後，${md(R.adopted)} 起`, L.n ? money(L.net) : "累積中", L.n ? `${L.n} 筆，每筆 ${pctTxt(L.avg_ret_pct)}` : "第一筆復盤後顯示", L.n ? signCls(L.net) : "")}
+        ${T20.n ? cell("近 20 日（含回算）", money(T20.net), `${T20.n} 筆，每筆 ${pctTxt(T20.avg_ret_pct)}`, signCls(T20.net)) : ""}
+        ${cell("2026 回算", money(B.net), `${B.n} 筆，每筆 ${pctTxt(B.avg_ret_pct)}，各 1 張`, signCls(B.net))}
+        ${cell("2015～2026 研究", "每筆 +0.39%", "樣本外、已扣成本。近兩年約 +0.16%", "up")}
     </div></div>`;
   box.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => { openView = b.dataset.side; renderOpening(); }));
 }
 
 /* 開盤書復盤：損益依使用者折數／張數即時重算 */
-const OPEN_WHY = { close: "收盤出場", stop: "🛑 停損", lock: "🔒 鎖死（含罰則）", gap_low: "開低於區間，不做", gap_high: "開高於區間，不做" };
+const OPEN_WHY = { close: "收盤出場", stop: "停損", lock: "鎖死（含罰則）", gap_low: "開低於區間，不做", gap_high: "開高於區間，不做" };
 let openChart = null, openRange = "all";
 function renderOpeningReview() {
   const box = $("#openReview"), all = DB.openingReviews;
@@ -1507,11 +1537,15 @@ function renderOpeningReview() {
         <td class="lf">${r.status === "reserve" ? "候補（已滿）" : OPEN_WHY[r.why] || r.why}${ex && rk.enabled && !r._fit ? ` <span class="muted">超日限</span>` : ""}</td>
         <td data-v="${ex ? r._net : ""}" class="${ex ? signCls(r._net) : ""}">${ex ? `<b>${signTxt(r._net)}${fmt(r._net)}</b><div class="plan">${pctTxt(r.ret_pct)}</div>` : "–"}</td></tr>`;
     }).join("");
-    return `<details class="day-block"${i === 0 ? " open" : ""}><summary><span class="d">${d.date}</span><span class="s">${{ short: "🔻 放空", long: "🔺 做多", none: "⏸ 不做" }[d.mode]}・隔夜 ${pctTxt(d.w)}${d.n_exec ? `・執行 ${d.n_exec}（賺 ${d.n_win}・停損 ${d.n_stop}）` : ""}${d.backfill ? "・回算" : ""}</span>
+    return `<details class="day-block"${i === 0 ? " open" : ""}><summary><span class="d">${d.date}</span><span class="s">${{ short: "放空", long: "做多", none: "不做" }[d.mode]}・隔夜 ${pctTxt(d.w)}${d.n_exec ? `・執行 ${d.n_exec}（賺 ${d.n_win}・停損 ${d.n_stop}）` : ""}${d.backfill ? "・回算" : ""}</span>
       <span class="pnl ${signCls(d._net)}">${d.n_exec ? signTxt(d._net) + fmt(d._net) : "–"}</span></summary>
       ${rows ? `<div class="tbl-wrap"><table class="trades sortable"><thead><tr><th class="lf sticky-col" data-sort="num" data-first="asc">名次／股票</th><th data-sort="num">昨收</th><th data-sort="num">開盤</th><th data-sort="num">停損</th><th data-sort="num">出場</th><th class="lf">結果</th><th data-sort="num">淨損益</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}</details>`;
   }).join("");
-  box.innerHTML = `<div class="sec-head"><h3 class="swing-h3">📒 開盤書復盤</h3><div class="seg" role="group" aria-label="期間">
+  const LV = live.map((d) => d.picks.filter((r) => r.status === "exec").map((r) => sideNet(r.side, r.fill, r.exit, lots).net)).flat();
+  const lvNet = LV.reduce((a, b) => a + b, 0), lvWin = LV.filter((x) => x > 0).length;
+  const hero = `<header class="hero mini h-review"><div class="hero-in"><p class="eyebrow">開盤書上線後 ${live.length} 個交易日，各 ${lots} 張</p>
+    ${LV.length ? `<h2 class="hero-num ${signCls(lvNet)}">${signTxt(lvNet)}${fmt(lvNet)}</h2><p>${LV.length} 筆，賺 ${lvWin} 筆、賠 ${LV.length - lvWin} 筆。滿 60 個交易日每筆平均仍為負，就重新檢討。</p>` : `<h2>等第一筆復盤</h2><p>下一個交易日收盤後就會出現。</p>`}</div></header>`;
+  box.innerHTML = `${hero}<div class="sec-head"><h3 class="swing-h3">開盤書復盤</h3><div class="seg" role="group" aria-label="期間">
       ${[["all", "全部"], ["live", `上線後 ${live.length} 日`], ["20", "近 20 日"]].map(([k, t]) => `<button type="button" data-r="${k}" class="${openRange === k ? "active" : ""}">${t}</button>`).join("")}</div></div>
     <div class="stat-row">${S(`累計淨損益（各 ${lots} 張）`, `${signTxt(c1)}${fmt(c1)}`, `${act} 個交易日、${n} 筆`, signCls(c1))}${S("每筆平均", pctTxt(avg), `勝率 ${n ? (win / n * 100).toFixed(0) : "–"}%・停損 ${n ? (stop / n * 100).toFixed(0) : "–"}%`, signCls(avg))}
       ${S("最大回撤", fmt(mdd), `最差單日 ${fmt(worst)}`, mdd < 0 ? "down" : "")}${S(`遵守日限 −${fmt(rk.daily_loss_limit)}`, `${signTxt(c2)}${fmt(c2)}`, `${n2} 筆・最差單日 ${fmt(worst2)}`, signCls(c2))}
@@ -1525,11 +1559,11 @@ function renderOpeningReview() {
     const el = $("#openChart"); if (!el) return;
     openChart = new Chart(el, {
       data: { labels: days.map((d) => d.date.slice(5)), datasets: [
-        { type: "line", label: `累計（全部 ${DB.opening.rules.max_exec} 檔）`, data: cumA, borderColor: "#f5c04e", backgroundColor: "transparent", tension: .25, pointRadius: 0, borderWidth: 2, yAxisID: "y1" },
-        { type: "line", label: "累計（遵守日限）", data: cumB, borderColor: "#4da3ff", borderDash: [4, 4], backgroundColor: "transparent", tension: .25, pointRadius: 0, borderWidth: 1.5, yAxisID: "y1" },
-        { type: "bar", label: "單日", data: bars, backgroundColor: bars.map((v) => (v >= 0 ? "#ff5d52cc" : "#2ecc71cc")), yAxisID: "y" }] },
-      options: { responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, plugins: { legend: { labels: { color: "#93a4b8", boxWidth: 12, font: { size: 11 } } } },
-        scales: { x: { ticks: { color: "#5b6675", font: { size: 10 }, maxTicksLimit: 10 }, grid: { color: "#1c2330" } }, y: { ticks: { color: "#5b6675", font: { size: 10 } }, grid: { color: "#1c2330" } }, y1: { position: "right", ticks: { color: "#93a4b8", font: { size: 10 } }, grid: { drawOnChartArea: false } } } },
+        { type: "line", label: `累計（全部 ${DB.opening.rules.max_exec} 檔）`, data: cumA, borderColor: "#ffc85c", backgroundColor: "transparent", tension: .25, pointRadius: 0, borderWidth: 2, yAxisID: "y1" },
+        { type: "line", label: "累計（遵守日限）", data: cumB, borderColor: "#8fbeff", borderDash: [4, 4], backgroundColor: "transparent", tension: .25, pointRadius: 0, borderWidth: 1.5, yAxisID: "y1" },
+        { type: "bar", label: "單日", data: bars, backgroundColor: bars.map((v) => (v >= 0 ? "#ff7a7acc" : "#5bd9a6cc")), yAxisID: "y" }] },
+      options: { responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, plugins: { legend: { labels: { color: "#b9bce0", boxWidth: 12, font: { size: 11 } } } },
+        scales: { x: { ticks: { color: "#a3a8d4", font: { size: 10 }, maxTicksLimit: 10 }, grid: { color: "#343d6e" } }, y: { ticks: { color: "#a3a8d4", font: { size: 10 } }, grid: { color: "#343d6e" } }, y1: { position: "right", ticks: { color: "#b9bce0", font: { size: 10 } }, grid: { drawOnChartArea: false } } } },
     });
   });
 }
@@ -1538,14 +1572,14 @@ const R_ADOPT = () => DB.opening?.rules?.adopted || "採納日";
 /* ---------- 月營收動能組合（波段底倉，2026-12-22 採納） ---------- */
 function swingRevenueHtml(v) {
   if (!v) return "";
-  const head = `<h3 class="swing-h3">📈 月營收動能組合（波段資金的 ${v.share_pct}%）</h3>`;
+  const head = `<h3 class="swing-h3">月營收動能組合（波段資金的 ${v.share_pct}%）</h3>`;
   if (!v.targets?.length) return head + `<div class="notice small">尚無名單（等待月營收資料）。</div>`;
   const reb = v.actions?.kind === "rebalance", st = v.stats || {}, w = (v.share_pct / v.n).toFixed(1);
   const S = (lb, x, note, cls = "") => `<div class="stat"><div class="lb">${lb}</div><div class="v ${cls}">${x}</div><div class="note">${note}</div></div>`;
   const chips = (L) => L.map((t) => `<b>${t.code}</b> ${t.name}`).join("、");
   const act = reb
-    ? `<div class="notice">🔔 <b>下一交易日開盤要做</b>：<ul class="idle-acts">${v.actions.sell.length ? `<li>賣出 ${v.actions.sell.length} 檔：${chips(v.actions.sell)}</li>` : ""}<li>買進 ${v.actions.buy.length} 檔，<b>每檔約波段總資金的 ${w}%</b>（可用盤中零股）：${chips(v.actions.buy)}</li></ul><span class="small muted">開盤漲停買不到的就跳過，那份資金留現金到下次換股。</span></div>`
-    : `<div class="notice">✅ 續抱，不用動作。下次換股約 <b>${v.next_rebalance}</b>（每月 10 日營收公告截止後的第一個交易日收盤選股、隔天開盤換）。</div>`;
+    ? `<div class="notice"><b>下一交易日開盤要做</b>：<ul class="idle-acts">${v.actions.sell.length ? `<li>賣出 ${v.actions.sell.length} 檔：${chips(v.actions.sell)}</li>` : ""}<li>買進 ${v.actions.buy.length} 檔，<b>每檔約波段總資金的 ${w}%</b>（可用盤中零股）：${chips(v.actions.buy)}</li></ul><span class="small muted">開盤漲停買不到的就跳過，那份資金留現金到下次換股。</span></div>`
+    : `<div class="notice">續抱，不用動作。下次換股約 <b>${v.next_rebalance}</b>（每月 10 日營收公告截止後的第一個交易日收盤選股、隔天開盤換）。</div>`;
   const H = new Map((v.holdings || []).map((h) => [h.code, h]));
   const extra = (v.holdings || []).filter((h) => !v.targets.some((t) => t.code === h.code));
   const row = (t, h) => `<tr><td class="lf sticky-col" data-v="${t.rank}"><span class="rank">${t.rank}</span> <b>${t.code}</b> ${t.name}${!h ? ` <span class="badge wait">待買</span>` : ""}</td>
