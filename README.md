@@ -580,9 +580,13 @@ python -m http.server 8000           # 本機預覽前端
 ## GitHub Actions
 
 > **2026-12-01 起改由外部準時觸發**：GitHub 的 schedule 事件 2026-11 起常延遲 6～15 小時（例：11/30 收盤資料 12/01 12:16 才更新），
-> 開盤前看不到最新價位。現在由 Claude 雲端排程在台北 **22:10（晚間更新）** 與 **06:20（清晨校正；晚間若沒跑會先補跑）** 推一個帶標記的空 commit 到
-> `claude/` 開頭的分支，`.github/workflows/trigger.yml` 收到後立即以 workflow_dispatch 觸發「每日更新」並刪除該分支
-> （commit 訊息 `[trigger:evening]`／`[trigger:dawn]`；`[trigger:test]` 只驗證；無標記的 push 一律忽略）。原本的 schedule 保留為備援。
+> 開盤前看不到最新價位。
+>
+> **準點觸發由 Cloudflare 的 `line-webhook-worker` 負責**（程式在 `cht-mod-plan-upload/cloudflare/`，三個專案同一份）：
+> 證交所交易日台北 **06:20** 送 `stock-dawn`（清晨校正；晚間若沒跑會先補跑）、**22:10** 送 `stock-evening`（晚間更新），以 repository_dispatch 觸發「每日更新」。
+> 休市日依證交所休市表跳過（每年 12 月要補下一年）。06:50、22:40 檢查有沒有跑、有沒有成功、資料日對不對，有問題推 LINE。
+> 在 LINE 傳「檢查選股」可以測權杖。GitHub 原本的 schedule 保留為備援。
+> 舊的 Claude 雲端排程（`.github/workflows/trigger.yml`）並行到 Worker 連續兩個交易日準時為止，之後停用。
 > 本機另有平日 07:01 的檢查任務（`scripts/morning_check.py`：資料未更新就手動觸發，並回報波段持倉當日價位）。
 
 | Workflow | 觸發 | 用途 |

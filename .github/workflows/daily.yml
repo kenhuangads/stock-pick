@@ -1,6 +1,11 @@
 name: 每日更新
 
 on:
+  # 主要觸發：Cloudflare 的 line-webhook-worker，交易日台北 06:20（stock-dawn）、22:10（stock-evening）準點送來；
+  # 休市日不送，30 分鐘後檢查結果，有問題推 LINE。程式在 cht-mod-plan-upload/cloudflare/。
+  # 下面 GitHub 自己的 schedule 是備援（常延遲數小時，重跑不會重複寫入）。
+  repository_dispatch:
+    types: [stock-dawn, stock-evening]
   schedule:
     # 平日多發兜底：GitHub 免費排程在尖峰（13:xx UTC）常延遲數小時甚至靜默不觸發，
     # 故整晚灑 5 發、刻意跨到較不擁擠的較晚 UTC 時段，提高「至少一發準時」機率。
@@ -34,7 +39,7 @@ concurrency:
   # 晚間初版與清晨校正分屬不同群組：GitHub 每個群組只容一個排隊者，
   # 共用群組時延遲數小時的晚間發次會把清晨校正擠掉（該次校正就永遠不會發生）。
   # 20 UTC 起＝清晨校正時段，與晚間互不取消。
-  group: daily-update-${{ (contains(github.event.schedule, '21 * * 0-4') || inputs.mode == 'dawn') && 'dawn' || 'evening' }}
+  group: daily-update-${{ (contains(github.event.schedule, '21 * * 0-4') || inputs.mode == 'dawn' || github.event.action == 'stock-dawn') && 'dawn' || 'evening' }}
   cancel-in-progress: false
 
 # Pages 採 branch 部署（main 根目錄）：資料 commit push 後 GitHub 自動建置，
@@ -53,7 +58,7 @@ jobs:
         # 舊版用 `date -u +%H >= 20` 判斷，延遲跨過 00 UTC 就會誤判成晚間流程、
         # 清晨校正靜默不執行（2026-08-07 實例：21:10 UTC 的發次拖到 01:01 UTC 才跑）。
         env:
-          IS_DAWN: ${{ contains(github.event.schedule, '21 * * 0-4') || inputs.mode == 'dawn' }}
+          IS_DAWN: ${{ contains(github.event.schedule, '21 * * 0-4') || inputs.mode == 'dawn' || github.event.action == 'stock-dawn' }}
         run: |
           if [ "$IS_DAWN" = "true" ]; then
             python scripts/daily_update.py --dawn
