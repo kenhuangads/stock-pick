@@ -49,6 +49,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # 一定要指定 main：預設抓「事件發生當下」的 commit，排隊等前一次跑完時就會拿到舊版，
+          # 最後 push 被拒（2026-12-30 06:20 實例：與另一個觸發只差 4 秒）。
+          ref: main
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -83,5 +87,15 @@ jobs:
             echo "沒有資料變更（休市或已更新）"
           else
             git commit -m "chore(data): daily update $(TZ=Asia/Taipei date +'%Y-%m-%d')"
-            git push
+            if ! git push; then
+              # 執行途中有人推了別的東西：只動到程式或文件就接上去再推；
+              # 對方也更新了 data/ 就不硬併（兩份結果混在一起會不一致），留給下一次重跑。
+              git fetch origin main
+              if ! git diff --quiet HEAD~1 origin/main -- data/; then
+                echo "::error::另一次執行已更新 data/，這次的結果不併入"
+                exit 1
+              fi
+              git rebase origin/main
+              git push
+            fi
           fi
